@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "SmartCity Điều Khiển",
+    "slug": "smartcity-mobile-control",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0F172A"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "vn.hvktmm.smartcity.mobile"
+    },
+    "android": {
+      "package": "vn.hvktmm.smartcity.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0F172A"
+      }
+    }
+  }
+}

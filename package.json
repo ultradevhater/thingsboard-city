@@ -18,6 +18,10 @@
     "typecheck:desktop": "npm run typecheck -w @smartcity/desktop-control",
     "build:desktop": "npm run build -w @smartcity/desktop-control",
     "package:desktop": "npm run build:sdk && npm run package:win -w @smartcity/desktop-control",
+    "dev:mobile": "npm run start -w @smartcity/mobile-control",
+    "dev:mobile:tunnel": "npm run start:tunnel -w @smartcity/mobile-control",
+    "typecheck:mobile": "npm run typecheck -w @smartcity/mobile-control",
+    "export:mobile": "npm run export -w @smartcity/mobile-control",
     "build:all": "npm run build:sdk && npm run build:web && npm run build:desktop"
   },
   "devDependencies": {
