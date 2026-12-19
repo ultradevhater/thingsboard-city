@@ -1,0 +1,58 @@
+{
+  "name": "@smartcity/desktop-control",
+  "private": true,
+  "version": "1.0.0",
+  "author": "SmartCity Group 3",
+  "main": "dist-electron/main.js",
+  "description": "Phần mềm Desktop điều khiển trung tâm Đô thị Thông minh (ThingsBoard)",
+  "scripts": {
+    "dev:renderer": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "tsc -p tsconfig.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "build": "npm run build:electron && npm run build:renderer",
+    "dev": "npm run build:electron && node ./scripts/dev.mjs",
+    "package:win": "npm run build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "@smartcity/tb-client": "*",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^34.0.0",
+    "electron-builder": "^25.1.8",
+    "tailwindcss": "^4.0.9",
+    "vite": "^6.1.1"
+  },
+  "build": {
+    "appId": "vn.hvktmm.smartcity.control",
+    "productName": "SmartCity Control Center",
+    "electronVersion": "34.5.8",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "SmartCity-Control-${version}-portable.exe"
+    }
+  }
+}
