@@ -2,10 +2,6 @@
 
 - **Course:** Thiết kế hệ thống nhúng (*Embedded System Design* – `CTKT10`, Khoa CNTT – HVKTMM)
 - **Topic (Group 3):** Phát triển hệ thống Smart City dựa trên ThingsBoard
-- **Team Members:**
-  - `CT080216` – Vũ Nguyễn Hà
-  - `CT080211` – Nguyễn Đức Dương
-  - `CT080234` – Dương Đức Lương
 - **Strategy:** Ship as fast as possible with zero server-ops overhead, one Wokwi simulation hub, one shared TypeScript SDK, and purpose-built Vietnamese UIs across Web, Desktop, and Mobile.
 
 ---
