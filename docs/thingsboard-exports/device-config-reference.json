@@ -1,0 +1,177 @@
+{
+  "platform": "thingsboard.cloud",
+  "mqtt": {
+    "host": "mqtt.thingsboard.cloud",
+    "port": 1883,
+    "gatewayDevice": {
+      "name": "SmartCity-Gateway-01",
+      "isGateway": true,
+      "topics": {
+        "connect": "v1/gateway/connect",
+        "telemetry": "v1/gateway/telemetry",
+        "attributes": "v1/gateway/attributes",
+        "attributesRequest": "v1/gateway/attributes/request",
+        "attributesResponse": "v1/gateway/attributes/response",
+        "rpc": "v1/gateway/rpc"
+      }
+    }
+  },
+  "devices": [
+    {
+      "name": "Smart-Streetlight-01",
+      "deviceProfile": "SmartStreetlight",
+      "serverAttributes": {
+        "displayName": "Đèn đường thông minh A1",
+        "zone": "Khu A - Đường chính",
+        "latitude": 20.98095,
+        "longitude": 105.79615
+      },
+      "sharedAttributes": {
+        "luxThreshold": 400,
+        "idleBrightness": 30,
+        "activeBrightness": 100,
+        "motionHoldSec": 10
+      },
+      "telemetryKeys": ["lux", "motion", "lampOn", "brightness", "mode", "fsmState"],
+      "alarmRules": [
+        {
+          "alarmType": "HIGH_POWER_MANUAL",
+          "severity": "MINOR",
+          "createCondition": {
+            "key": "mode == 'MANUAL' && brightness == 100",
+            "durationSec": 60
+          },
+          "clearCondition": {
+            "key": "mode == 'AUTO' || brightness < 100"
+          }
+        }
+      ],
+      "sampleRpcCommands": [
+        {
+          "method": "setLight",
+          "params": { "mode": "MANUAL", "on": true, "brightness": 80 }
+        },
+        {
+          "method": "setLight",
+          "params": { "mode": "AUTO" }
+        },
+        {
+          "method": "getState",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "Smart-Parking-01",
+      "deviceProfile": "SmartParking",
+      "serverAttributes": {
+        "displayName": "Bãi đỗ xe Cổng 1",
+        "zone": "Bãi đỗ xe Cổng 1",
+        "latitude": 20.98070,
+        "longitude": 105.79645
+      },
+      "sharedAttributes": {
+        "occupiedDistanceCm": 25,
+        "gateAutoCloseSec": 5
+      },
+      "telemetryKeys": ["distanceCm", "occupied", "gateOpen", "gateAngle", "mode", "fsmState"],
+      "alarmRules": [
+        {
+          "alarmType": "PARKING_FULL",
+          "severity": "WARNING",
+          "createCondition": { "key": "occupied == true" },
+          "clearCondition": { "key": "occupied == false" }
+        }
+      ],
+      "sampleRpcCommands": [
+        {
+          "method": "setGate",
+          "params": { "mode": "MANUAL", "action": "OPEN" }
+        },
+        {
+          "method": "setGate",
+          "params": { "mode": "MANUAL", "action": "CLOSE" }
+        },
+        {
+          "method": "setGate",
+          "params": { "mode": "MANUAL", "action": "EMERGENCY_OPEN" }
+        },
+        {
+          "method": "setGate",
+          "params": { "mode": "AUTO" }
+        },
+        {
+          "method": "getState",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "name": "Smart-Environment-01",
+      "deviceProfile": "SmartEnvironment",
+      "serverAttributes": {
+        "displayName": "Trạm môi trường Trung tâm",
+        "zone": "Trạm quan trắc Trung tâm",
+        "latitude": 20.98115,
+        "longitude": 105.79665
+      },
+      "sharedAttributes": {
+        "tempAlarmThreshold": 38.0,
+        "aqiAlarmThreshold": 600,
+        "floodAlarmThreshold": 75
+      },
+      "telemetryKeys": [
+        "temperature",
+        "humidity",
+        "aqi",
+        "waterLevelPct",
+        "alarmActive",
+        "buzzerMuted",
+        "lcdPage",
+        "fsmState"
+      ],
+      "alarmRules": [
+        {
+          "alarmType": "HIGH_TEMP",
+          "severity": "MAJOR",
+          "createCondition": { "key": "temperature > 38" },
+          "clearCondition": { "key": "temperature <= 37" }
+        },
+        {
+          "alarmType": "GAS_AQI_CRITICAL",
+          "severity": "CRITICAL",
+          "createCondition": { "key": "aqi > 600" },
+          "clearCondition": { "key": "aqi <= 570" }
+        },
+        {
+          "alarmType": "FLOOD_CRITICAL",
+          "severity": "CRITICAL",
+          "createCondition": { "key": "waterLevelPct > 75" },
+          "clearCondition": { "key": "waterLevelPct <= 70" }
+        }
+      ],
+      "sampleRpcCommands": [
+        {
+          "method": "setAlarm",
+          "params": { "action": "MUTE" }
+        },
+        {
+          "method": "setAlarm",
+          "params": { "action": "UNMUTE" }
+        },
+        {
+          "method": "setAlarm",
+          "params": { "action": "TEST" }
+        },
+        {
+          "method": "setLcdPage",
+          "params": { "page": "NEXT" }
+        },
+        {
+          "method": "getState",
+          "params": {}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+PubSubClient
+ArduinoJson
+DHT sensor library
+Adafruit Unified Sensor
+ESP32Servo
+LiquidCrystal I2C

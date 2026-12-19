@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "author": "SmartCity Group 3 - CTKT10 HVKTMM",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 40,
+      "left": 20,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr",
+      "top": -180,
+      "left": -340,
+      "attrs": { "lux": "600" }
+    },
+    {
+      "type": "wokwi-pir-motion-sensor",
+      "id": "pir",
+      "top": -180,
+      "left": -120,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_lamp",
+      "top": -40,
+      "left": -150,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_lamp",
+      "top": -70,
+      "left": -240,
+      "attrs": { "color": "yellow", "label": "Streetlight" }
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "ultrasonic",
+      "top": 120,
+      "left": -360,
+      "attrs": { "distance": "80" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo_gate",
+      "top": 270,
+      "left": -340,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_vacant",
+      "top": 260,
+      "left": -120,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_vacant",
+      "top": 230,
+      "left": -190,
+      "attrs": { "color": "green", "label": "Vacant" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_occupied",
+      "top": 330,
+      "left": -120,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_occupied",
+      "top": 300,
+      "left": -190,
+      "attrs": { "color": "red", "label": "Occupied" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_gate",
+      "top": 380,
+      "left": -280,
+      "attrs": { "color": "blue", "label": "Gate" }
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht",
+      "top": -180,
+      "left": 240,
+      "attrs": { "temperature": "30", "humidity": "65" }
+    },
+    {
+      "type": "wokwi-gas-sensor",
+      "id": "mq2",
+      "top": -180,
+      "left": 410,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-slide-potentiometer",
+      "id": "pot_flood",
+      "top": -40,
+      "left": 250,
+      "attrs": { "value": "200" }
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 70,
+      "left": 450,
+      "attrs": { "mode": "smooth" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_warn",
+      "top": 120,
+      "left": 240,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_warn",
+      "top": 90,
+      "left": 330,
+      "attrs": { "color": "red", "label": "Alert" }
+    },
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd",
+      "top": 220,
+      "left": 240,
+      "attrs": { "pins": "i2c" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn_env",
+      "top": 380,
+      "left": 240,
+      "attrs": { "color": "yellow", "label": "Mute/Page" }
+    }
+  ],
+  "connections": [
+    [ "ldr:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "ldr:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "ldr:AO", "esp:34", "green", [ "v0" ] ],
+
+    [ "pir:VCC", "esp:5V", "red", [ "v0" ] ],
+    [ "pir:GND", "esp:GND.1", "black", [ "v0" ] ],
+    [ "pir:OUT", "esp:33", "orange", [ "v0" ] ],
+
+    [ "esp:25", "r_lamp:1", "gold", [ "v0" ] ],
+    [ "r_lamp:2", "led_lamp:A", "gold", [ "v0" ] ],
+    [ "led_lamp:C", "esp:GND.1", "black", [ "v0" ] ],
+
+    [ "ultrasonic:VCC", "esp:5V", "red", [ "v0" ] ],
+    [ "ultrasonic:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "ultrasonic:TRIG", "esp:26", "blue", [ "v0" ] ],
+    [ "ultrasonic:ECHO", "esp:35", "cyan", [ "v0" ] ],
+
+    [ "servo_gate:V+", "esp:5V", "red", [ "v0" ] ],
+    [ "servo_gate:GND", "esp:GND.2", "black", [ "v0" ] ],
+    [ "servo_gate:PWM", "esp:18", "purple", [ "v0" ] ],
+
+    [ "esp:19", "r_vacant:1", "green", [ "v0" ] ],
+    [ "r_vacant:2", "led_vacant:A", "green", [ "v0" ] ],
+    [ "led_vacant:C", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "esp:23", "r_occupied:1", "red", [ "v0" ] ],
+    [ "r_occupied:2", "led_occupied:A", "red", [ "v0" ] ],
+    [ "led_occupied:C", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "btn_gate:1.l", "esp:13", "blue", [ "v0" ] ],
+    [ "btn_gate:2.l", "esp:GND.2", "black", [ "v0" ] ],
+
+    [ "dht:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "dht:GND", "esp:GND.3", "black", [ "v0" ] ],
+    [ "dht:SDA", "esp:4", "cyan", [ "v0" ] ],
+
+    [ "mq2:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "mq2:GND", "esp:GND.3", "black", [ "v0" ] ],
+    [ "mq2:AOUT", "esp:VP", "orange", [ "v0" ] ],
+
+    [ "pot_flood:VCC", "esp:3V3", "red", [ "v0" ] ],
+    [ "pot_flood:GND", "esp:GND.3", "black", [ "v0" ] ],
+    [ "pot_flood:SIG", "esp:VN", "brown", [ "v0" ] ],
+
+    [ "buzzer:2", "esp:27", "violet", [ "v0" ] ],
+    [ "buzzer:1", "esp:GND.3", "black", [ "v0" ] ],
+
+    [ "esp:14", "r_warn:1", "red", [ "v0" ] ],
+    [ "r_warn:2", "led_warn:A", "red", [ "v0" ] ],
+    [ "led_warn:C", "esp:GND.3", "black", [ "v0" ] ],
+
+    [ "lcd:VCC", "esp:5V", "red", [ "v0" ] ],
+    [ "lcd:GND", "esp:GND.3", "black", [ "v0" ] ],
+    [ "lcd:SDA", "esp:21", "green", [ "v0" ] ],
+    [ "lcd:SCL", "esp:22", "blue", [ "v0" ] ],
+
+    [ "btn_env:1.l", "esp:16", "yellow", [ "v0" ] ],
+    [ "btn_env:2.l", "esp:GND.3", "black", [ "v0" ] ]
+  ],
+  "serialMonitor": {
+    "display": "always",
+    "newline": "lf"
+  },
+  "dependencies": {}
+}
