@@ -1,0 +1,16 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  command = "npm run build:sdk && npm run build:web"
+  publish = "apps/web-admin/dist"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://thingsboard.cloud/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
