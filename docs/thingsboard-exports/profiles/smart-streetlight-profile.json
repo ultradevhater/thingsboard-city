@@ -1,0 +1,130 @@
+{
+  "name": "SmartStreetlight",
+  "description": "Smart City Streetlight logical device exposed via SmartCity-Gateway-01",
+  "type": "DEFAULT",
+  "transportType": "DEFAULT",
+  "provisionType": "DISABLED",
+  "default": false,
+  "profileData": {
+    "configuration": {
+      "type": "DEFAULT"
+    },
+    "transportConfiguration": {
+      "type": "DEFAULT"
+    },
+    "provisionConfiguration": {
+      "type": "DISABLED",
+      "provisionDeviceSecret": null
+    },
+    "alarms": [
+      {
+        "id": "sc-light-high-power-manual",
+        "alarmType": "HIGH_POWER_MANUAL",
+        "createRules": {
+          "MINOR": {
+            "condition": {
+              "condition": [
+                {
+                  "key": {
+                    "type": "TIME_SERIES",
+                    "key": "mode"
+                  },
+                  "valueType": "STRING",
+                  "value": null,
+                  "predicate": {
+                    "operation": "EQUAL",
+                    "value": {
+                      "defaultValue": "MANUAL",
+                      "userValue": null,
+                      "dynamicValue": null
+                    },
+                    "ignoreCase": true,
+                    "type": "STRING"
+                  }
+                },
+                {
+                  "key": {
+                    "type": "TIME_SERIES",
+                    "key": "brightness"
+                  },
+                  "valueType": "NUMERIC",
+                  "value": null,
+                  "predicate": {
+                    "operation": "EQUAL",
+                    "value": {
+                      "defaultValue": 100,
+                      "userValue": null,
+                      "dynamicValue": null
+                    },
+                    "type": "NUMERIC"
+                  }
+                }
+              ],
+              "spec": {
+                "type": "DURATION",
+                "unit": "SECONDS",
+                "predicate": {
+                  "defaultValue": 60,
+                  "userValue": null,
+                  "dynamicValue": null
+                }
+              }
+            },
+            "schedule": null,
+            "alarmDetails": "Streetlight held at MANUAL 100% brightness for over 60 seconds."
+          }
+        },
+        "clearRule": {
+          "condition": {
+            "condition": [
+              {
+                "key": {
+                  "type": "TIME_SERIES",
+                  "key": "mode"
+                },
+                "valueType": "STRING",
+                "value": null,
+                "predicate": {
+                  "operation": "EQUAL",
+                  "value": {
+                    "defaultValue": "AUTO",
+                    "userValue": null,
+                    "dynamicValue": null
+                  },
+                  "ignoreCase": true,
+                  "type": "STRING"
+                }
+              },
+              {
+                "key": {
+                  "type": "TIME_SERIES",
+                  "key": "brightness"
+                },
+                "valueType": "NUMERIC",
+                "value": null,
+                "predicate": {
+                  "operation": "LESS",
+                  "value": {
+                    "defaultValue": 100,
+                    "userValue": null,
+                    "dynamicValue": null
+                  },
+                  "type": "NUMERIC"
+                }
+              }
+            ],
+            "spec": {
+              "type": "SIMPLE"
+            }
+          },
+          "schedule": null,
+          "alarmDetails": "Streetlight returned to AUTO or brightness reduced below 100%."
+        },
+        "propagate": false,
+        "propagateToOwner": false,
+        "propagateToTenant": false,
+        "propagateRelationTypes": []
+      }
+    ]
+  }
+}

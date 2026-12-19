@@ -10,7 +10,8 @@
     "build:sdk": "npm run build -w @smartcity/tb-client",
     "typecheck:sdk": "npm run typecheck -w @smartcity/tb-client",
     "test:sdk": "npm run test -w @smartcity/tb-client",
-    "smoke": "npm run smoke -w @smartcity/tb-client",
+    "smoke": "node --env-file-if-exists=.env packages/tb-client/scripts/smoke.mjs",
+    "provision": "node --env-file-if-exists=.env packages/tb-client/scripts/provision.mjs",
     "dev:web": "npm run dev -w @smartcity/web-admin",
     "build:web": "npm run build -w @smartcity/web-admin",
     "typecheck:web": "npm run typecheck -w @smartcity/web-admin",
@@ -22,7 +23,8 @@
     "dev:mobile:tunnel": "npm run start:tunnel -w @smartcity/mobile-control",
     "typecheck:mobile": "npm run typecheck -w @smartcity/mobile-control",
     "export:mobile": "npm run export -w @smartcity/mobile-control",
-    "build:all": "npm run build:sdk && npm run build:web && npm run build:desktop"
+    "build:all": "npm run build:sdk && npm run build:web && npm run build:desktop",
+    "verify:all": "node ./scripts/verify-all.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

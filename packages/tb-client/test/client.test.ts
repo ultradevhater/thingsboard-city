@@ -5,6 +5,7 @@ import {
   SMART_CITY_DEVICES,
   TbApiError,
   ThingsBoardClient,
+  createDemoClient,
   parseEnvironmentTelemetry,
   parseParkingTelemetry,
   parseStreetlightTelemetry,
@@ -267,5 +268,55 @@ describe("telemetry.subscribe polling fallback", () => {
     assert.ok(received.length >= 2);
     assert.equal(received[0].deviceId, "d-light");
     assert.equal(hits, hitsAtStop);
+  });
+});
+
+describe("createDemoClient", () => {
+  it("simulates devices, telemetry, history, two-way RPC, and alarms in memory", async () => {
+    const client = createDemoClient({ rpcDelayMs: 0 });
+    const user = await client.getCurrentUser();
+    assert.equal(user.email, "demo@smartcity.vn");
+
+    const reg = await client.devices.getSmartCityDevices();
+    assert.ok(reg.streetlight && reg.parking && reg.environment);
+
+    const lightId = reg.streetlight.id.id;
+    const parkId = reg.parking.id.id;
+    const envId = reg.environment.id.id;
+
+    // History telemetry
+    const now = Date.now();
+    const hist = await client.telemetry.getHistory(envId, ["temperature", "aqi"], now - 3600_000, now);
+    assert.ok((hist.temperature?.length ?? 0) > 10);
+
+    // Streetlight RPC updates state
+    const lightRpc = await client.rpc.setLight(lightId, { mode: "MANUAL", on: true, brightness: 85 });
+    assert.equal(lightRpc.response.ok, true);
+    const lightLatest = parseStreetlightTelemetry(await client.telemetry.getLatest(lightId));
+    assert.equal(lightLatest.mode, "MANUAL");
+    assert.equal(lightLatest.brightness, 85);
+
+    // Parking RPC updates state
+    const gateRpc = await client.rpc.setGate(parkId, { mode: "MANUAL", action: "EMERGENCY_OPEN" });
+    assert.equal(gateRpc.response.ok, true);
+    const parkLatest = parseParkingTelemetry(await client.telemetry.getLatest(parkId));
+    assert.equal(parkLatest.gateOpen, true);
+    assert.equal(parkLatest.fsmState, "EMERGENCY_OPEN");
+
+    // Environment RPC & LCD page
+    await client.rpc.setAlarm(envId, { action: "TEST" });
+    await client.rpc.setLcdPage(envId, { page: "NEXT" });
+    const envLatest = parseEnvironmentTelemetry(await client.telemetry.getLatest(envId));
+    assert.equal(envLatest.alarmActive, true);
+    assert.equal(envLatest.lcdPage, 1);
+
+    // Alarms Ack & Clear
+    const active = await client.alarms.listAlarms({ searchStatus: "ACTIVE" });
+    assert.ok(active.totalElements >= 2);
+    const targetId = active.data[0].id.id;
+    const acked = await client.alarms.ackAlarm(targetId);
+    assert.equal(acked.acknowledged, true);
+    const cleared = await client.alarms.clearAlarm(targetId);
+    assert.equal(cleared.cleared, true);
   });
 });

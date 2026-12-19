@@ -23,3 +23,8 @@ export {
 } from "./telemetry.js";
 export { RpcApi } from "./rpc.js";
 export { AlarmsApi, type ListAlarmsParams } from "./alarms.js";
+export {
+  createDemoClient,
+  createDemoFetch,
+  type DemoClientOptions,
+} from "./demo.js";

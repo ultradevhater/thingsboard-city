@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { TbUser, ThingsBoardClient } from "@smartcity/tb-client";
+import { createDemoClient, type TbUser, type ThingsBoardClient } from "@smartcity/tb-client";
 import {
   LocalStorageTokenStorage,
   createWebTbClient,
@@ -19,8 +19,10 @@ interface AuthContextValue {
   client: ThingsBoardClient;
   user: TbUser | null;
   baseUrl: string;
+  isDemo: boolean;
   loading: boolean;
   login: (email: string, password: string, customBaseUrl?: string) => Promise<void>;
+  loginDemo: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -28,19 +30,25 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [baseUrl, setBaseUrl] = useState<string>(() => getSavedBaseUrl());
+  const [isDemo, setIsDemo] = useState<boolean>(false);
   const [user, setUser] = useState<TbUser | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
   const handleAuthExpired = useCallback(() => {
+    setIsDemo(false);
     setUser(null);
   }, []);
 
   const client = useMemo(
-    () => createWebTbClient(baseUrl, handleAuthExpired),
-    [baseUrl, handleAuthExpired]
+    () => (isDemo ? createDemoClient() : createWebTbClient(baseUrl, handleAuthExpired)),
+    [baseUrl, handleAuthExpired, isDemo]
   );
 
   useEffect(() => {
+    if (isDemo) {
+      setLoading(false);
+      return;
+    }
     let active = true;
     const restore = async () => {
       setLoading(true);
@@ -63,13 +71,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [client]);
+  }, [client, isDemo]);
 
   const login = useCallback(
     async (email: string, password: string, customBaseUrl?: string) => {
       const normalizedUrl = (customBaseUrl ?? baseUrl).trim().replace(/\/+$/, "");
       const targetClient =
-        normalizedUrl === baseUrl
+        normalizedUrl === baseUrl && !isDemo
           ? client
           : createWebTbClient(normalizedUrl, handleAuthExpired);
 
@@ -77,22 +85,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const currentUser = await targetClient.getCurrentUser();
 
       saveBaseUrl(normalizedUrl);
+      setIsDemo(false);
       if (normalizedUrl !== baseUrl) {
         setBaseUrl(normalizedUrl);
       }
       setUser(currentUser);
     },
-    [baseUrl, client, handleAuthExpired]
+    [baseUrl, client, handleAuthExpired, isDemo]
   );
 
+  const loginDemo = useCallback(async () => {
+    const demoClient = createDemoClient();
+    const currentUser = await demoClient.getCurrentUser();
+    setIsDemo(true);
+    setUser(currentUser);
+  }, []);
+
   const logout = useCallback(async () => {
-    await client.logout();
+    if (!isDemo) {
+      await client.logout();
+    }
+    setIsDemo(false);
     setUser(null);
-  }, [client]);
+  }, [client, isDemo]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ client, user, baseUrl, loading, login, logout }),
-    [client, user, baseUrl, loading, login, logout]
+    () => ({ client, user, baseUrl, isDemo, loading, login, loginDemo, logout }),
+    [client, user, baseUrl, isDemo, loading, login, loginDemo, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

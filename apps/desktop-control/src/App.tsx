@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import type { TbUser } from "@smartcity/tb-client";
+import { createDemoClient, type TbUser } from "@smartcity/tb-client";
 import { ConsoleApp } from "./components/ConsoleApp";
 import { LoginScreen } from "./components/LoginScreen";
 import {
@@ -12,19 +12,25 @@ import {
 
 export function App() {
   const [baseUrl, setBaseUrl] = useState<string>(() => getSavedDesktopBaseUrl());
+  const [demoMode, setDemoMode] = useState(false);
   const [user, setUser] = useState<TbUser | null>(null);
   const [booting, setBooting] = useState(true);
 
   const handleAuthExpired = useCallback(() => {
+    setDemoMode(false);
     setUser(null);
   }, []);
 
   const client = useMemo(
-    () => createDesktopTbClient(baseUrl, handleAuthExpired),
-    [baseUrl, handleAuthExpired]
+    () => (demoMode ? createDemoClient() : createDesktopTbClient(baseUrl, handleAuthExpired)),
+    [baseUrl, demoMode, handleAuthExpired]
   );
 
   useEffect(() => {
+    if (demoMode) {
+      setBooting(false);
+      return;
+    }
     let active = true;
     const restore = async () => {
       setBooting(true);
@@ -46,30 +52,41 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [client]);
+  }, [client, demoMode]);
 
   const handleLogin = useCallback(
     async (nextUrl: string, email: string, password: string) => {
       const normalized = nextUrl.trim().replace(/\/+$/, "");
       const targetClient =
-        normalized === baseUrl
+        normalized === baseUrl && !demoMode
           ? client
           : createDesktopTbClient(normalized, handleAuthExpired);
       await targetClient.login(email, password);
       const current = await targetClient.getCurrentUser();
       saveDesktopBaseUrl(normalized);
+      setDemoMode(false);
       if (normalized !== baseUrl) {
         setBaseUrl(normalized);
       }
       setUser(current);
     },
-    [baseUrl, client, handleAuthExpired]
+    [baseUrl, client, demoMode, handleAuthExpired]
   );
 
+  const handleDemoLogin = useCallback(async () => {
+    const demoClient = createDemoClient();
+    const current = await demoClient.getCurrentUser();
+    setDemoMode(true);
+    setUser(current);
+  }, []);
+
   const handleLogout = useCallback(async () => {
-    await client.logout();
+    if (!demoMode) {
+      await client.logout();
+    }
+    setDemoMode(false);
     setUser(null);
-  }, [client]);
+  }, [client, demoMode]);
 
   if (booting) {
     return (
@@ -81,7 +98,13 @@ export function App() {
   }
 
   if (!user) {
-    return <LoginScreen defaultBaseUrl={baseUrl} onLogin={handleLogin} />;
+    return (
+      <LoginScreen
+        defaultBaseUrl={baseUrl}
+        onLogin={handleLogin}
+        onDemoLogin={handleDemoLogin}
+      />
+    );
   }
 
   return <ConsoleApp client={client} user={user} onLogout={handleLogout} />;

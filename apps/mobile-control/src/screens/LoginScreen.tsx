@@ -11,7 +11,12 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { TbApiError, type TbUser, type ThingsBoardClient } from "@smartcity/tb-client";
+import {
+  TbApiError,
+  createDemoClient,
+  type TbUser,
+  type ThingsBoardClient,
+} from "@smartcity/tb-client";
 import {
   DEFAULT_TB_HOST,
   createMobileTbClient,
@@ -52,7 +57,21 @@ export function LoginScreen({
       setHost(savedHost);
       if (savedEmail) setEmail(savedEmail);
     })();
-    return () => {
+    const handleDemoLogin = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const demoClient = createDemoClient();
+      const user = await demoClient.getCurrentUser();
+      onSuccess(demoClient, user, "demo.smartcity.local");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể khởi động chế độ Demo.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return () => {
       alive = false;
     };
   }, []);
@@ -92,6 +111,20 @@ export function LoginScreen({
       } else {
         setError("Đăng nhập thất bại. Vui lòng thử lại.");
       }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const demoClient = createDemoClient();
+      const user = await demoClient.getCurrentUser();
+      onSuccess(demoClient, user, "demo.smartcity.local");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể khởi động chế độ Demo.");
     } finally {
       setSubmitting(false);
     }
@@ -225,6 +258,23 @@ export function LoginScreen({
               </>
             )}
           </Pressable>
+
+          <Pressable
+            onPress={() => void handleDemoLogin()}
+            disabled={submitting}
+            style={({ pressed }) => [
+              styles.demoBtn,
+              submitting && styles.submitBtnDisabled,
+              pressed && !submitting && styles.demoBtnPressed,
+            ]}
+          >
+            <Ionicons
+              name="play-circle-outline"
+              size={20}
+              color={theme.colors.emerald}
+            />
+            <Text style={styles.demoBtnText}>Dùng thử Chế độ Demo (Mô phỏng)</Text>
+          </Pressable>
         </View>
 
         <Text style={styles.footerText}>
@@ -353,6 +403,26 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
     color: theme.colors.white,
+  },
+  demoBtn: {
+    height: 46,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: theme.colors.surfaceSubtle,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  demoBtnPressed: {
+    backgroundColor: theme.colors.emeraldSoft,
+    borderColor: theme.colors.emerald,
+  },
+  demoBtnText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.colors.textSecondary,
   },
   footerText: {
     fontSize: 12,

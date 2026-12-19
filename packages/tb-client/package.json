@@ -17,7 +17,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test dist-test/test/client.test.js",
-    "smoke": "node --env-file-if-exists=../../.env ./scripts/smoke.mjs"
+    "smoke": "node --env-file-if-exists=../../.env ./scripts/smoke.mjs",
+    "provision": "node --env-file-if-exists=../../.env ./scripts/provision.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0"

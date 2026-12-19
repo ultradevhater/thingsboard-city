@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,6 +10,21 @@ const devUrl = "http://127.0.0.1:5174";
 
 const viteBin = path.join(repoRoot, "node_modules", "vite", "bin", "vite.js");
 const electronCli = path.join(repoRoot, "node_modules", "electron", "cli.js");
+const electronDistBin =
+  process.platform === "win32"
+    ? path.join(repoRoot, "node_modules", "electron", "dist", "electron.exe")
+    : process.platform === "darwin"
+      ? path.join(repoRoot, "node_modules", "electron", "dist", "Electron.app", "Contents", "MacOS", "Electron")
+      : path.join(repoRoot, "node_modules", "electron", "dist", "electron");
+
+if (!fs.existsSync(electronDistBin)) {
+  console.error("Electron binary is missing:", electronDistBin);
+  console.error("This commonly happens when npm skips postinstall scripts.");
+  console.error("Fix options:");
+  console.error("  1. Run: node node_modules/electron/install.js");
+  console.error("  2. Or build the standalone portable .exe: npm run package:desktop");
+  process.exit(1);
+}
 
 const viteProc = spawn(
   process.execPath,

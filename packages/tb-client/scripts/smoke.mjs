@@ -12,6 +12,7 @@ if (args.includes("--help") || args.includes("-h")) {
 Usage:
   npm run smoke
   npm run smoke -- --rpc
+  npm run smoke -- --all-rpc
 
 Environment variables (can be placed in repo-root .env; see .env.example):
   TB_BASE_URL   ThingsBoard base URL (default: https://thingsboard.cloud)
@@ -20,6 +21,7 @@ Environment variables (can be placed in repo-root .env; see .env.example):
 
 Options:
   --rpc         Send a round-trip setLight RPC test (MANUAL 80% -> AUTO) to Smart-Streetlight-01
+  --all-rpc     Test two-way RPC across all 3 devices (setLight, setGate, setAlarm, setLcdPage) and restore AUTO
   --help, -h    Show this help message
 `);
   process.exit(0);
@@ -28,12 +30,27 @@ Options:
 const baseUrl = process.env.TB_BASE_URL || "https://thingsboard.cloud";
 const username = process.env.TB_USERNAME;
 const password = process.env.TB_PASSWORD;
-const runRpc = args.includes("--rpc");
+const runAllRpc = args.includes("--all-rpc");
+const runRpc = args.includes("--rpc") || runAllRpc;
 
 if (!username || !password) {
   console.error("Missing TB_USERNAME or TB_PASSWORD.");
   console.error("Copy .env.example to .env at the repo root and fill in your ThingsBoard Cloud credentials.");
   process.exit(1);
+}
+
+function printRpcTable(rows) {
+  console.log("\n      RPC Latency Summary:");
+  console.log("      " + "-".repeat(66));
+  console.log("      Device                 Method         Status   Latency");
+  console.log("      " + "-".repeat(66));
+  for (const r of rows) {
+    const dev = r.device.padEnd(22);
+    const method = r.method.padEnd(14);
+    const status = r.status.padEnd(8);
+    console.log(`      ${dev} ${method} ${status} ${r.latencyMs} ms`);
+  }
+  console.log("      " + "-".repeat(66));
 }
 
 async function main() {
@@ -68,7 +85,64 @@ async function main() {
   const alarms = await client.alarms.listAlarms({ searchStatus: "ACTIVE", pageSize: 20 });
   console.log(`      Active alarms: ${alarms.totalElements}`);
 
-  if (runRpc) {
+  if (runAllRpc) {
+    console.log("[4/4] Running full two-way RPC test suite across all 3 devices...");
+    const rows = [];
+
+    const runStep = async (device, method, fn) => {
+      try {
+        const res = await fn();
+        rows.push({ device, method, status: "OK", latencyMs: res.latencyMs });
+        console.log(`      [OK] ${device}.${method} (${res.latencyMs}ms):`, res.response);
+      } catch (err) {
+        rows.push({ device, method, status: "FAIL", latencyMs: -1 });
+        console.error(`      [FAIL] ${device}.${method}:`, err instanceof Error ? err.message : err);
+      }
+    };
+
+    if (registry.streetlight) {
+      const id = registry.streetlight.id.id;
+      await runStep("Smart-Streetlight-01", "setLight:ON", () =>
+        client.rpc.setLight(id, { mode: "MANUAL", on: true, brightness: 80 })
+      );
+      await runStep("Smart-Streetlight-01", "setLight:AUTO", () =>
+        client.rpc.setLight(id, { mode: "AUTO" })
+      );
+    }
+
+    if (registry.parking) {
+      const id = registry.parking.id.id;
+      await runStep("Smart-Parking-01", "setGate:OPEN", () =>
+        client.rpc.setGate(id, { mode: "MANUAL", action: "OPEN" })
+      );
+      await runStep("Smart-Parking-01", "setGate:AUTO", () =>
+        client.rpc.setGate(id, { mode: "AUTO" })
+      );
+    }
+
+    if (registry.environment) {
+      const id = registry.environment.id.id;
+      await runStep("Smart-Environment-01", "setAlarm:TEST", () =>
+        client.rpc.setAlarm(id, { action: "TEST" })
+      );
+      await runStep("Smart-Environment-01", "setAlarm:MUTE", () =>
+        client.rpc.setAlarm(id, { action: "MUTE" })
+      );
+      await runStep("Smart-Environment-01", "setAlarm:UNMUTE", () =>
+        client.rpc.setAlarm(id, { action: "UNMUTE" })
+      );
+      await runStep("Smart-Environment-01", "setLcdPage", () =>
+        client.rpc.setLcdPage(id, { page: "NEXT" })
+      );
+    }
+
+    printRpcTable(rows);
+    const failed = rows.filter((r) => r.status !== "OK");
+    if (failed.length > 0) {
+      console.error(`RPC suite finished with ${failed.length} failure(s).`);
+      process.exit(1);
+    }
+  } else if (runRpc) {
     console.log("[4/4] Sending round-trip two-way RPC (setLight MANUAL 80% -> AUTO)...");
     if (!registry.streetlight) {
       console.error("      Cannot run RPC test: Smart-Streetlight-01 not found.");
@@ -86,7 +160,7 @@ async function main() {
     });
     console.log(`      Restore AUTO (${autoRes.latencyMs}ms):`, autoRes.response);
   } else {
-    console.log("[4/4] Skipping RPC test (pass --rpc to toggle Wokwi streetlight LED).");
+    console.log("[4/4] Skipping RPC test (pass --rpc or --all-rpc to test Wokwi actuators).");
   }
 
   console.log("Smoke test completed successfully.");

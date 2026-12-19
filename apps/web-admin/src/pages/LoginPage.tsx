@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Building2, ChevronDown, ChevronUp, Loader2, Lock, Mail } from "lucide-react";
+import { Building2, ChevronDown, ChevronUp, Loader2, Lock, Mail, Play } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 export function LoginPage() {
-  const { user, baseUrl, login } = useAuth();
+  const { user, baseUrl, login, loginDemo } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
@@ -139,6 +139,29 @@ export function LoginPage() {
             Đăng nhập hệ thống
           </button>
         </form>
+
+        <div className="mt-4">
+          <div className="relative my-3 flex items-center justify-center">
+            <div className="w-full border-t border-slate-200" />
+            <span className="bg-white px-2.5 text-[11px] text-slate-400">hoặc</span>
+            <div className="w-full border-t border-slate-200" />
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => {
+              setError(null);
+              setSubmitting(true);
+              void loginDemo()
+                .then(() => navigate("/", { replace: true }))
+                .finally(() => setSubmitting(false));
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-60"
+          >
+            <Play className="h-4 w-4 text-emerald-600" />
+            Dùng thử Chế độ Demo (Không cần tài khoản)
+          </button>
+        </div>
       </div>
     </div>
   );

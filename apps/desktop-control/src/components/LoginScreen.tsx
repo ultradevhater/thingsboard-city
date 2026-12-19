@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { Loader2, Lock, Mail, Monitor, Server } from "lucide-react";
+import { Loader2, Lock, Mail, Monitor, Play, Server } from "lucide-react";
 
 interface LoginScreenProps {
   defaultBaseUrl: string;
   onLogin: (baseUrl: string, email: string, password: string) => Promise<void>;
+  onDemoLogin?: () => Promise<void>;
 }
 
-export function LoginScreen({ defaultBaseUrl, onLogin }: LoginScreenProps) {
+export function LoginScreen({ defaultBaseUrl, onLogin, onDemoLogin }: LoginScreenProps) {
   const [baseUrl, setBaseUrl] = useState(defaultBaseUrl);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -120,6 +121,29 @@ export function LoginScreen({ defaultBaseUrl, onLogin }: LoginScreenProps) {
             Kết nối Trung tâm Điều hành
           </button>
         </form>
+
+        {onDemoLogin && (
+          <div className="mt-4">
+            <div className="relative my-3 flex items-center justify-center">
+              <div className="w-full border-t border-slate-800" />
+              <span className="bg-[#111827] px-2.5 text-[11px] text-slate-500">hoặc</span>
+              <div className="w-full border-t border-slate-800" />
+            </div>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setError(null);
+                setSubmitting(true);
+                void onDemoLogin().finally(() => setSubmitting(false));
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900/80 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:border-sky-500/60 hover:bg-slate-800 hover:text-white disabled:opacity-60"
+            >
+              <Play className="h-4 w-4 text-emerald-400" />
+              Dùng thử Chế độ Demo (Dữ liệu mô phỏng)
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

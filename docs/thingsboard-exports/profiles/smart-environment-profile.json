@@ -1,0 +1,220 @@
+{
+  "name": "SmartEnvironment",
+  "description": "Smart City Environment & Safety station exposed via SmartCity-Gateway-01",
+  "type": "DEFAULT",
+  "transportType": "DEFAULT",
+  "provisionType": "DISABLED",
+  "default": false,
+  "profileData": {
+    "configuration": {
+      "type": "DEFAULT"
+    },
+    "transportConfiguration": {
+      "type": "DEFAULT"
+    },
+    "provisionConfiguration": {
+      "type": "DISABLED",
+      "provisionDeviceSecret": null
+    },
+    "alarms": [
+      {
+        "id": "sc-env-high-temp",
+        "alarmType": "HIGH_TEMP",
+        "createRules": {
+          "MAJOR": {
+            "condition": {
+              "condition": [
+                {
+                  "key": {
+                    "type": "TIME_SERIES",
+                    "key": "temperature"
+                  },
+                  "valueType": "NUMERIC",
+                  "value": null,
+                  "predicate": {
+                    "operation": "GREATER",
+                    "value": {
+                      "defaultValue": 38,
+                      "userValue": null,
+                      "dynamicValue": null
+                    },
+                    "type": "NUMERIC"
+                  }
+                }
+              ],
+              "spec": {
+                "type": "SIMPLE"
+              }
+            },
+            "schedule": null,
+            "alarmDetails": "Ambient temperature exceeded 38 C."
+          }
+        },
+        "clearRule": {
+          "condition": {
+            "condition": [
+              {
+                "key": {
+                  "type": "TIME_SERIES",
+                  "key": "temperature"
+                },
+                "valueType": "NUMERIC",
+                "value": null,
+                "predicate": {
+                  "operation": "LESS_OR_EQUAL",
+                  "value": {
+                    "defaultValue": 37,
+                    "userValue": null,
+                    "dynamicValue": null
+                  },
+                  "type": "NUMERIC"
+                }
+              }
+            ],
+            "spec": {
+              "type": "SIMPLE"
+            }
+          },
+          "schedule": null,
+          "alarmDetails": "Ambient temperature returned to normal (<= 37 C)."
+        },
+        "propagate": false,
+        "propagateToOwner": false,
+        "propagateToTenant": false,
+        "propagateRelationTypes": []
+      },
+      {
+        "id": "sc-env-gas-aqi-critical",
+        "alarmType": "GAS_AQI_CRITICAL",
+        "createRules": {
+          "CRITICAL": {
+            "condition": {
+              "condition": [
+                {
+                  "key": {
+                    "type": "TIME_SERIES",
+                    "key": "aqi"
+                  },
+                  "valueType": "NUMERIC",
+                  "value": null,
+                  "predicate": {
+                    "operation": "GREATER",
+                    "value": {
+                      "defaultValue": 600,
+                      "userValue": null,
+                      "dynamicValue": null
+                    },
+                    "type": "NUMERIC"
+                  }
+                }
+              ],
+              "spec": {
+                "type": "SIMPLE"
+              }
+            },
+            "schedule": null,
+            "alarmDetails": "Gas/AQI sensor reading exceeded 600."
+          }
+        },
+        "clearRule": {
+          "condition": {
+            "condition": [
+              {
+                "key": {
+                  "type": "TIME_SERIES",
+                  "key": "aqi"
+                },
+                "valueType": "NUMERIC",
+                "value": null,
+                "predicate": {
+                  "operation": "LESS_OR_EQUAL",
+                  "value": {
+                    "defaultValue": 570,
+                    "userValue": null,
+                    "dynamicValue": null
+                  },
+                  "type": "NUMERIC"
+                }
+              }
+            ],
+            "spec": {
+              "type": "SIMPLE"
+            }
+          },
+          "schedule": null,
+          "alarmDetails": "Gas/AQI level dropped to safe range (<= 570)."
+        },
+        "propagate": false,
+        "propagateToOwner": false,
+        "propagateToTenant": false,
+        "propagateRelationTypes": []
+      },
+      {
+        "id": "sc-env-flood-critical",
+        "alarmType": "FLOOD_CRITICAL",
+        "createRules": {
+          "CRITICAL": {
+            "condition": {
+              "condition": [
+                {
+                  "key": {
+                    "type": "TIME_SERIES",
+                    "key": "waterLevelPct"
+                  },
+                  "valueType": "NUMERIC",
+                  "value": null,
+                  "predicate": {
+                    "operation": "GREATER",
+                    "value": {
+                      "defaultValue": 75,
+                      "userValue": null,
+                      "dynamicValue": null
+                    },
+                    "type": "NUMERIC"
+                  }
+                }
+              ],
+              "spec": {
+                "type": "SIMPLE"
+              }
+            },
+            "schedule": null,
+            "alarmDetails": "Water level exceeded 75% flood threshold."
+          }
+        },
+        "clearRule": {
+          "condition": {
+            "condition": [
+              {
+                "key": {
+                  "type": "TIME_SERIES",
+                  "key": "waterLevelPct"
+                },
+                "valueType": "NUMERIC",
+                "value": null,
+                "predicate": {
+                  "operation": "LESS_OR_EQUAL",
+                  "value": {
+                    "defaultValue": 70,
+                    "userValue": null,
+                    "dynamicValue": null
+                  },
+                  "type": "NUMERIC"
+                }
+              }
+            ],
+            "spec": {
+              "type": "SIMPLE"
+            }
+          },
+          "schedule": null,
+          "alarmDetails": "Water level returned below 70%."
+        },
+        "propagate": false,
+        "propagateToOwner": false,
+        "propagateToTenant": false,
+        "propagateRelationTypes": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "title": "Smart City Overview (Group 3)",
+  "configuration": {
+    "description": "Default ThingsBoard dashboard for Smart-Streetlight-01, Smart-Parking-01, and Smart-Environment-01.",
+    "widgets": {
+      "w-env-cards": {
+        "typeFullFqn": "system.cards.attributes_card",
+        "type": "latest",
+        "sizeX": 8,
+        "sizeY": 4,
+        "config": {
+          "title": "Smart Environment — Latest Telemetry",
+          "showTitle": true,
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "alias-env",
+              "dataKeys": [
+                { "name": "temperature", "type": "timeseries", "label": "Temp (°C)", "color": "#DC2626" },
+                { "name": "humidity", "type": "timeseries", "label": "Humidity (%)", "color": "#0284C7" },
+                { "name": "aqi", "type": "timeseries", "label": "AQI", "color": "#D97706" },
+                { "name": "waterLevelPct", "type": "timeseries", "label": "Water (%)", "color": "#0891B2" },
+                { "name": "fsmState", "type": "timeseries", "label": "FSM State", "color": "#334155" }
+              ]
+            }
+          ],
+          "settings": {}
+        },
+        "row": 0,
+        "col": 0
+      },
+      "w-light-cards": {
+        "typeFullFqn": "system.cards.attributes_card",
+        "type": "latest",
+        "sizeX": 8,
+        "sizeY": 4,
+        "config": {
+          "title": "Smart Streetlight — Latest Telemetry",
+          "showTitle": true,
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "alias-light",
+              "dataKeys": [
+                { "name": "lux", "type": "timeseries", "label": "Light (lux)", "color": "#D97706" },
+                { "name": "motion", "type": "timeseries", "label": "Motion", "color": "#059669" },
+                { "name": "lampOn", "type": "timeseries", "label": "Lamp On", "color": "#F59E0B" },
+                { "name": "brightness", "type": "timeseries", "label": "Brightness (%)", "color": "#EA580C" },
+                { "name": "mode", "type": "timeseries", "label": "Mode", "color": "#7C3AED" },
+                { "name": "fsmState", "type": "timeseries", "label": "FSM State", "color": "#334155" }
+              ]
+            }
+          ],
+          "settings": {}
+        },
+        "row": 0,
+        "col": 8
+      },
+      "w-parking-cards": {
+        "typeFullFqn": "system.cards.attributes_card",
+        "type": "latest",
+        "sizeX": 8,
+        "sizeY": 4,
+        "config": {
+          "title": "Smart Parking — Latest Telemetry",
+          "showTitle": true,
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "alias-parking",
+              "dataKeys": [
+                { "name": "distanceCm", "type": "timeseries", "label": "Distance (cm)", "color": "#0284C7" },
+                { "name": "occupied", "type": "timeseries", "label": "Occupied", "color": "#DC2626" },
+                { "name": "gateOpen", "type": "timeseries", "label": "Gate Open", "color": "#059669" },
+                { "name": "gateAngle", "type": "timeseries", "label": "Gate Angle (°)", "color": "#0F172A" },
+                { "name": "mode", "type": "timeseries", "label": "Mode", "color": "#7C3AED" },
+                { "name": "fsmState", "type": "timeseries", "label": "FSM State", "color": "#334155" }
+              ]
+            }
+          ],
+          "settings": {}
+        },
+        "row": 0,
+        "col": 16
+      },
+      "w-env-chart": {
+        "typeFullFqn": "system.charts.basic_timeseries",
+        "type": "timeseries",
+        "sizeX": 14,
+        "sizeY": 6,
+        "config": {
+          "title": "Environment Metrics (Temperature, Humidity, AQI, Water Level)",
+          "showTitle": true,
+          "datasources": [
+            {
+              "type": "entity",
+              "entityAliasId": "alias-env",
+              "dataKeys": [
+                { "name": "temperature", "type": "timeseries", "label": "Temp (°C)", "color": "#DC2626" },
+                { "name": "humidity", "type": "timeseries", "label": "Humidity (%)", "color": "#0284C7" },
+                { "name": "aqi", "type": "timeseries", "label": "AQI", "color": "#D97706" },
+                { "name": "waterLevelPct", "type": "timeseries", "label": "Water (%)", "color": "#0891B2" }
+              ]
+            }
+          ],
+          "timewindow": {
+            "realtime": {
+              "timewindowMs": 900000
+            }
+          },
+          "settings": {
+            "smoothLines": true,
+            "showLegend": true
+          }
+        },
+        "row": 4,
+        "col": 0
+      },
+      "w-alarms": {
+        "typeFullFqn": "system.alarm_widgets.alarms_table",
+        "type": "alarm",
+        "sizeX": 10,
+        "sizeY": 6,
+        "config": {
+          "title": "Active Smart City Alarms",
+          "showTitle": true,
+          "alarmSource": {
+            "type": "entity",
+            "entityAliasId": "alias-all-city",
+            "dataKeys": [
+              { "name": "createdTime", "type": "alarm", "label": "Created Time" },
+              { "name": "originator", "type": "alarm", "label": "Device" },
+              { "name": "type", "type": "alarm", "label": "Type" },
+              { "name": "severity", "type": "alarm", "label": "Severity" },
+              { "name": "status", "type": "alarm", "label": "Status" }
+            ]
+          },
+          "settings": {
+            "allowAcknowledgment": true,
+            "allowClear": true
+          }
+        },
+        "row": 4,
+        "col": 14
+      }
+    },
+    "states": {
+      "default": {
+        "name": "Smart City Overview",
+        "root": true,
+        "layouts": {
+          "main": {
+            "widgets": {
+              "w-env-cards": { "sizeX": 8, "sizeY": 4, "row": 0, "col": 0 },
+              "w-light-cards": { "sizeX": 8, "sizeY": 4, "row": 0, "col": 8 },
+              "w-parking-cards": { "sizeX": 8, "sizeY": 4, "row": 0, "col": 16 },
+              "w-env-chart": { "sizeX": 14, "sizeY": 6, "row": 4, "col": 0 },
+              "w-alarms": { "sizeX": 10, "sizeY": 6, "row": 4, "col": 14 }
+            },
+            "gridSettings": {
+              "backgroundColor": "#F1F5F9",
+              "columns": 24,
+              "margin": 10
+            }
+          }
+        }
+      }
+    },
+    "entityAliases": {
+      "alias-light": {
+        "id": "alias-light",
+        "alias": "Smart-Streetlight-01",
+        "filter": {
+          "type": "entityName",
+          "entityType": "DEVICE",
+          "entityNameFilter": "Smart-Streetlight-01"
+        }
+      },
+      "alias-parking": {
+        "id": "alias-parking",
+        "alias": "Smart-Parking-01",
+        "filter": {
+          "type": "entityName",
+          "entityType": "DEVICE",
+          "entityNameFilter": "Smart-Parking-01"
+        }
+      },
+      "alias-env": {
+        "id": "alias-env",
+        "alias": "Smart-Environment-01",
+        "filter": {
+          "type": "entityName",
+          "entityType": "DEVICE",
+          "entityNameFilter": "Smart-Environment-01"
+        }
+      },
+      "alias-all-city": {
+        "id": "alias-all-city",
+        "alias": "All Smart City Devices",
+        "filter": {
+          "type": "entityName",
+          "entityType": "DEVICE",
+          "entityNameFilter": "Smart-"
+        }
+      }
+    },
+    "timewindow": {
+      "realtime": {
+        "timewindowMs": 900000
+      }
+    },
+    "settings": {
+      "stateControllerId": "entity",
+      "showTitle": true,
+      "titleColor": "#0F172A"
+    }
+  }
+}
