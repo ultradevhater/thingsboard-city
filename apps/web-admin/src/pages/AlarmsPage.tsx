@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
-import type { TbAlarm } from "@smartcity/tb-client";
+import { formatAlarmTypeLabel, formatDeviceLabel, type TbAlarm } from "@smartcity/tb-client";
 import { NoticeBanner, SegmentedControl, SurfaceCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useSmartCityData } from "../hooks/useSmartCityData";
@@ -76,7 +76,7 @@ export function AlarmsPage() {
             Cảnh báo hệ thống
           </h1>
           <p className="mt-1 text-sm text-light-on-surface-variant">
-            Xác nhận (Ack) và xóa (Clear) các cảnh báo phát sinh từ thiết bị Smart City
+            Xác nhận và xử lý các cảnh báo phát sinh trong hệ thống đô thị thông minh
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -140,11 +140,11 @@ export function AlarmsPage() {
                           {sev.label}
                         </span>
                       </td>
-                      <td className="px-5 py-3.5 font-mono text-xs font-medium text-light-on-surface">
-                        {alarm.type}
+                      <td className="px-5 py-3.5 text-xs font-medium text-light-on-surface">
+                        {formatAlarmTypeLabel(alarm.type)}
                       </td>
                       <td className="px-5 py-3.5 text-xs text-light-on-surface-variant">
-                        {alarm.originatorName ?? alarm.originator.id}
+                        {formatDeviceLabel(alarm.originatorName)}
                       </td>
                       <td className="px-5 py-3.5">
                         <span className={`inline-flex rounded-sm border px-2 py-0.5 text-xs font-medium ${st.badgeClass}`}>

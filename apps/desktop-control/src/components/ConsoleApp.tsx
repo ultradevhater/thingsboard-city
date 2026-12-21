@@ -14,9 +14,17 @@ import {
   VolumeX,
 } from "lucide-react";
 import {
+  DEMO_SCENARIOS,
+  formatActionLabel,
+  formatAlarmTypeLabel,
+  formatDeviceLabel,
+  formatRpcResponseSummary,
+  isDemoClient,
   parseEnvironmentTelemetry,
   parseParkingTelemetry,
   parseStreetlightTelemetry,
+  triggerDemoScenario,
+  type DemoScenarioId,
   type LiveTransportMode,
   type RpcCallResult,
   type SmartCityDeviceRegistry,
@@ -61,6 +69,23 @@ const LIGHT_FOCUS =
 const DARK_FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary focus-visible:ring-offset-1 focus-visible:ring-offset-light-inverse-surface";
 
+interface GatewayHealthSummary {
+  wifiRssi?: number;
+  uptimeSec?: number;
+  freeHeapKb?: number;
+  mqttReconnects?: number;
+}
+
+function formatUptime(sec: number): string {
+  const total = Math.max(0, Math.floor(sec));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}g ${m}p`;
+  if (m > 0) return `${m}p ${s}s`;
+  return `${s}s`;
+}
+
 interface ActivityDockProps {
   dockTab: "logs" | "alarms";
   onDockTabChange: (tab: "logs" | "alarms") => void;
@@ -68,6 +93,7 @@ interface ActivityDockProps {
   activeAlarms: TbAlarm[];
   anyBusy: boolean;
   userEmail: string;
+  gatewayHealth?: GatewayHealthSummary;
   onExportCsv: () => void;
   onClearLogs: () => void;
   onAckAlarm: (alarmId: string) => void;
@@ -81,6 +107,7 @@ const ActivityDock = memo(function ActivityDock({
   activeAlarms,
   anyBusy,
   userEmail,
+  gatewayHealth,
   onExportCsv,
   onClearLogs,
   onAckAlarm,
@@ -162,9 +189,9 @@ const ActivityDock = memo(function ActivityDock({
                   </span>
                 </div>
                 <p className="mt-1 text-xs font-medium text-light-inverse-on-surface">
-                  {log.deviceName} · <span className="font-mono">{log.method}</span>
+                  {formatDeviceLabel(log.deviceName)} · {formatActionLabel(log.method, log.params)}
                 </p>
-                <p className="mt-0.5 truncate font-mono text-[11px] text-dark-on-surface-variant">
+                <p className="mt-0.5 truncate text-[11px] text-dark-on-surface-variant">
                   {log.response}
                 </p>
               </div>
@@ -192,11 +219,11 @@ const ActivityDock = memo(function ActivityDock({
                   </span>
                 </div>
                 <div>
-                  <p className="font-mono text-xs font-medium text-light-inverse-on-surface">
-                    {alarm.type}
+                  <p className="text-xs font-medium text-light-inverse-on-surface">
+                    {formatAlarmTypeLabel(alarm.type)}
                   </p>
                   <p className="text-[11px] text-dark-on-surface-variant">
-                    {alarm.originatorName ?? alarm.originator.id} ·{" "}
+                    {formatDeviceLabel(alarm.originatorName)} ·{" "}
                     {ALARM_STATUS_VI[alarm.status] ?? alarm.status}
                   </p>
                 </div>
@@ -225,6 +252,16 @@ const ActivityDock = memo(function ActivityDock({
           })
         )}
       </div>
+
+      {gatewayHealth?.uptimeSec !== undefined && (
+        <div className="shrink-0 border-t border-dark-outline-variant bg-dark-surface-container-low px-5 py-2.5 font-mono text-[11px] text-dark-on-surface-variant">
+          <div className="flex items-center justify-between gap-2 tabular-nums">
+            <span>Wi-Fi {gatewayHealth.wifiRssi ?? 0} dBm</span>
+            <span>Hoạt động {formatUptime(gatewayHealth.uptimeSec)}</span>
+            <span>Bộ nhớ {gatewayHealth.freeHeapKb ?? 0} KB</span>
+          </div>
+        </div>
+      )}
 
       <div className="flex shrink-0 items-center justify-between border-t border-dark-outline-variant px-5 py-3 text-xs text-dark-on-surface-variant">
         <span className="truncate font-mono" title={userEmail}>
@@ -360,6 +397,8 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
     setBusyTag(tag);
     setStatusMsg(null);
     const started = Date.now();
+    const deviceLabel = formatDeviceLabel(deviceName);
+    const actionLabel = formatActionLabel(method, params);
     try {
       const res = await fn();
       setLatencies((prev) => ({ ...prev, [subsystem]: res.latencyMs }));
@@ -370,11 +409,11 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
         params: JSON.stringify(params),
         status: "OK",
         latencyMs: res.latencyMs,
-        response: JSON.stringify(res.response),
+        response: formatRpcResponseSummary(method, res.response),
       });
-      setStatusMsg({ tone: "ok", text: `${deviceName} · ${method} OK (${res.latencyMs} ms)` });
+      setStatusMsg({ tone: "ok", text: `${deviceLabel} · ${actionLabel} (${res.latencyMs} ms)` });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "RPC lỗi";
+      const msg = err instanceof Error ? err.message : "Thao tác không thành công";
       appendLog({
         timestamp: Date.now(),
         deviceName,
@@ -384,7 +423,7 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
         latencyMs: Date.now() - started,
         response: msg,
       });
-      setStatusMsg({ tone: "err", text: `${deviceName} · ${method} THẤT BẠI: ${msg}` });
+      setStatusMsg({ tone: "err", text: `${deviceLabel} · ${actionLabel} thất bại: ${msg}` });
     } finally {
       setBusyTag(null);
     }
@@ -451,7 +490,7 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
           params: JSON.stringify(res.value.params),
           status: "OK",
           latencyMs: res.value.latencyMs,
-          response: JSON.stringify(res.value.response),
+          response: formatRpcResponseSummary(res.value.method, res.value.response),
         });
       } else {
         appendLog({
@@ -465,7 +504,7 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
         });
       }
     });
-    setStatusMsg({ tone: "ok", text: "Đã khôi phục chế độ Tự động (AUTO) cho toàn hệ thống." });
+    setStatusMsg({ tone: "ok", text: "Đã khôi phục chế độ tự động cho toàn hệ thống." });
     setBusyTag(null);
   };
 
@@ -537,6 +576,54 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
         : "Đang kết nối...";
 
   const anyBusy = busyTag !== null;
+  const demoMode = isDemoClient(client);
+
+  const gatewayHealth = useMemo<GatewayHealthSummary | undefined>(() => {
+    if (!environment || environment.uptimeSec === undefined) return undefined;
+    return {
+      wifiRssi: environment.wifiRssi,
+      uptimeSec: environment.uptimeSec,
+      freeHeapKb: environment.freeHeapKb,
+      mqttReconnects: environment.mqttReconnects,
+    };
+  }, [environment?.wifiRssi, environment?.uptimeSec, environment?.freeHeapKb, environment?.mqttReconnects]);
+
+  const handleRunScenario = async (scenarioId: DemoScenarioId) => {
+    setBusyTag(`sc-${scenarioId}`);
+    try {
+      const res = triggerDemoScenario(client, scenarioId);
+      const nowTs = Date.now();
+      for (const action of res.orchestratedActions) {
+        appendLog({
+          timestamp: nowTs,
+          deviceName: "SYSTEM_AUTO",
+          method: scenarioId,
+          params: "{}",
+          status: "OK",
+          latencyMs: 12,
+          response: action,
+        });
+      }
+      await Promise.all([
+        refreshAlarms(),
+        ...coreDeviceIds.map(async (id) => {
+          const map = await client.telemetry.getLatest(id);
+          setRawTelemetry((prev) => ({
+            ...prev,
+            [id]: mergeTelemetry(prev[id] ?? {}, map),
+          }));
+        }),
+      ]);
+      setStatusMsg({ tone: "ok", text: res.summary });
+    } catch (err) {
+      setStatusMsg({
+        tone: "err",
+        text: err instanceof Error ? err.message : "Không thể kích hoạt kịch bản demo.",
+      });
+    } finally {
+      setBusyTag(null);
+    }
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-light-surface text-light-on-surface lg:h-screen lg:overflow-hidden">
@@ -643,6 +730,36 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
               Cập nhật mỗi 2 giây
             </span>
           </div>
+
+          {demoMode && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-light-outline-variant bg-light-surface-container-lowest px-4 py-2.5">
+              <span className="text-xs font-semibold text-light-on-surface">
+                Mô phỏng tình huống
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {DEMO_SCENARIOS.map((sc) => {
+                  const cls =
+                    sc.tone === "critical"
+                      ? "border-light-error/30 bg-light-error-container text-light-on-error-container hover:opacity-90"
+                      : sc.tone === "warning"
+                        ? "border-warning/30 bg-warning-container text-on-warning-container hover:opacity-90"
+                        : "border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container";
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      disabled={anyBusy}
+                      title={sc.description}
+                      onClick={() => void handleRunScenario(sc.id)}
+                      className={`rounded-sm border px-2.5 py-1 text-xs font-medium transition-opacity disabled:opacity-50 ${LIGHT_FOCUS} ${cls}`}
+                    >
+                      {sc.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {statusMsg && (
             <div
@@ -1019,6 +1136,7 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
           activeAlarms={activeAlarms}
           anyBusy={anyBusy}
           userEmail={user.email}
+          gatewayHealth={gatewayHealth}
           onExportCsv={handleExportCsvClick}
           onClearLogs={handleClearLogs}
           onAckAlarm={handleAckAlarmClick}

@@ -1,0 +1,143 @@
+{
+  "ruleChain": {
+    "additionalInfo": {
+      "description": "Cross-device emergency orchestration: when Smart-Environment-01 breaches critical safety thresholds (gas/AQI >= 600, flood >= 75%, temp >= 38 C, or alarmActive = true), ThingsBoard automatically dispatches setGate EMERGENCY_OPEN to Smart-Parking-01 and setLight 100% evacuation lighting to Smart-Streetlight-01 via entity relations."
+    },
+    "name": "SmartCity Emergency Orchestration",
+    "type": "CORE",
+    "firstRuleNodeId": null,
+    "root": false,
+    "debugMode": false,
+    "configuration": null
+  },
+  "metadata": {
+    "firstNodeIndex": 0,
+    "nodes": [
+      {
+        "additionalInfo": {
+          "description": "Trigger only on Smart-Environment-01 critical safety breach",
+          "layoutX": 260,
+          "layoutY": 220
+        },
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "Check Critical Environment Emergency",
+        "debugMode": false,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "tbelScript": "return metadata.deviceName == 'Smart-Environment-01' && (msg.alarmActive == true || msg.aqi >= 600 || msg.waterLevelPct >= 75 || msg.temperature >= 38);"
+        }
+      },
+      {
+        "additionalInfo": {
+          "description": "Switch message originator to related parking gate device",
+          "layoutX": 560,
+          "layoutY": 120
+        },
+        "type": "org.thingsboard.rule.engine.transform.TbChangeOriginatorNode",
+        "name": "Target Smart-Parking-01 (EvacuateGate)",
+        "debugMode": false,
+        "configuration": {
+          "originatorSource": "RELATED",
+          "relationsQuery": {
+            "direction": "FROM",
+            "maxLevel": 1,
+            "fetchLastLevelOnly": false,
+            "filters": [
+              {
+                "relationType": "EvacuateGate",
+                "entityTypes": ["DEVICE"]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "additionalInfo": {
+          "description": "Transform telemetry event into setGate EMERGENCY_OPEN RPC payload",
+          "layoutX": 860,
+          "layoutY": 120
+        },
+        "type": "org.thingsboard.rule.engine.transform.TbMsgTransformNode",
+        "name": "Build setGate EMERGENCY_OPEN RPC",
+        "debugMode": false,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "tbelScript": "return { msg: { method: 'setGate', params: { mode: 'MANUAL', action: 'EMERGENCY_OPEN' } }, metadata: metadata, msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE' };"
+        }
+      },
+      {
+        "additionalInfo": {
+          "description": "Send RPC to Smart-Parking-01 through SmartCity-Gateway-01",
+          "layoutX": 1160,
+          "layoutY": 120
+        },
+        "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
+        "name": "Dispatch Gate RPC",
+        "debugMode": false,
+        "configuration": {
+          "timeoutInSeconds": 10
+        }
+      },
+      {
+        "additionalInfo": {
+          "description": "Switch message originator to related streetlight device",
+          "layoutX": 560,
+          "layoutY": 320
+        },
+        "type": "org.thingsboard.rule.engine.transform.TbChangeOriginatorNode",
+        "name": "Target Smart-Streetlight-01 (EvacuateLight)",
+        "debugMode": false,
+        "configuration": {
+          "originatorSource": "RELATED",
+          "relationsQuery": {
+            "direction": "FROM",
+            "maxLevel": 1,
+            "fetchLastLevelOnly": false,
+            "filters": [
+              {
+                "relationType": "EvacuateLight",
+                "entityTypes": ["DEVICE"]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "additionalInfo": {
+          "description": "Transform telemetry event into setLight 100% evacuation RPC payload",
+          "layoutX": 860,
+          "layoutY": 320
+        },
+        "type": "org.thingsboard.rule.engine.transform.TbMsgTransformNode",
+        "name": "Build setLight 100% Evacuation RPC",
+        "debugMode": false,
+        "configuration": {
+          "scriptLang": "TBEL",
+          "tbelScript": "return { msg: { method: 'setLight', params: { mode: 'MANUAL', on: true, brightness: 100 } }, metadata: metadata, msgType: 'RPC_CALL_FROM_SERVER_TO_DEVICE' };"
+        }
+      },
+      {
+        "additionalInfo": {
+          "description": "Send RPC to Smart-Streetlight-01 through SmartCity-Gateway-01",
+          "layoutX": 1160,
+          "layoutY": 320
+        },
+        "type": "org.thingsboard.rule.engine.rpc.TbSendRPCRequestNode",
+        "name": "Dispatch Streetlight RPC",
+        "debugMode": false,
+        "configuration": {
+          "timeoutInSeconds": 10
+        }
+      }
+    ],
+    "connections": [
+      { "fromIndex": 0, "toIndex": 1, "type": "True" },
+      { "fromIndex": 1, "toIndex": 2, "type": "Success" },
+      { "fromIndex": 2, "toIndex": 3, "type": "Success" },
+      { "fromIndex": 0, "toIndex": 4, "type": "True" },
+      { "fromIndex": 4, "toIndex": 5, "type": "Success" },
+      { "fromIndex": 5, "toIndex": 6, "type": "Success" }
+    ],
+    "ruleChainConnections": null
+  }
+}

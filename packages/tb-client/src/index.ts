@@ -24,7 +24,19 @@ export {
 export { RpcApi } from "./rpc.js";
 export { AlarmsApi, type ListAlarmsParams } from "./alarms.js";
 export {
+  DEMO_SCENARIOS,
   createDemoClient,
   createDemoFetch,
+  isDemoClient,
+  triggerDemoScenario,
   type DemoClientOptions,
+  type DemoScenarioId,
+  type DemoScenarioMeta,
+  type DemoScenarioResult,
 } from "./demo.js";
+export {
+  formatActionLabel,
+  formatAlarmTypeLabel,
+  formatDeviceLabel,
+  formatRpcResponseSummary,
+} from "./labels.js";

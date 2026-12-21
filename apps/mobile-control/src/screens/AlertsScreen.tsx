@@ -10,12 +10,16 @@ import {
   useWindowDimensions,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import type { TbAlarm, ThingsBoardClient } from "@smartcity/tb-client";
+import {
+  formatAlarmTypeLabel,
+  formatDeviceLabel,
+  type TbAlarm,
+  type ThingsBoardClient,
+} from "@smartcity/tb-client";
 import { SegmentedControl } from "../components/SegmentedControl";
 import {
   ALARM_SEVERITY_VI,
   ALARM_STATUS_VI,
-  deviceDisplayName,
   formatTime,
   getSeverityColors,
 } from "../lib/format";
@@ -133,14 +137,11 @@ export function AlertsScreen({
           <Text style={styles.timeText}>{formatTime(item.createdTime)}</Text>
         </View>
 
-        <Text style={styles.alarmType}>{item.type}</Text>
+        <Text style={styles.alarmType}>{formatAlarmTypeLabel(item.type)}</Text>
 
         <View style={styles.metaLine}>
           <Ionicons name="hardware-chip-outline" size={14} color={t.colors.textSecondary} />
-          <Text style={styles.metaText}>
-            {deviceDisplayName(item.originatorName)}
-            {item.originatorName ? ` (${item.originatorName})` : ""}
-          </Text>
+          <Text style={styles.metaText}>{formatDeviceLabel(item.originatorName)}</Text>
         </View>
 
         <Text style={styles.statusText}>
@@ -152,7 +153,7 @@ export function AlertsScreen({
             {!isAcked && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Xác nhận cảnh báo ${item.type}`}
+                accessibilityLabel={`Xác nhận cảnh báo ${formatAlarmTypeLabel(item.type)}`}
                 accessibilityState={{ disabled: anyBusy, busy: ackBusy }}
                 disabled={anyBusy}
                 onPress={() => void handleAck(alarmId)}
@@ -177,7 +178,7 @@ export function AlertsScreen({
             {!isCleared && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Xóa cảnh báo ${item.type}`}
+                accessibilityLabel={`Xóa cảnh báo ${formatAlarmTypeLabel(item.type)}`}
                 accessibilityState={{ disabled: anyBusy, busy: clearBusy }}
                 disabled={anyBusy}
                 onPress={() => void handleClear(alarmId)}

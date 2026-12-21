@@ -22,7 +22,17 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { SMART_CITY_DEVICES, toNumber, type TbTelemetryMap } from "@smartcity/tb-client";
+import {
+  DEMO_SCENARIOS,
+  SMART_CITY_DEVICES,
+  formatAlarmTypeLabel,
+  formatDeviceLabel,
+  isDemoClient,
+  toNumber,
+  triggerDemoScenario,
+  type DemoScenarioId,
+  type TbTelemetryMap,
+} from "@smartcity/tb-client";
 import { CityMap, type CityMapPoint } from "../components/CityMap";
 import { NoticeBanner, SegmentedControl, StatusBadge, SurfaceCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
@@ -60,6 +70,16 @@ function mergeEnvTrend(map: TbTelemetryMap): ChartRow[] {
   return Array.from(byTs.values()).sort((a, b) => a.ts - b.ts);
 }
 
+function formatUptime(sec: number): string {
+  const total = Math.max(0, Math.floor(sec));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}g ${m}p`;
+  if (m > 0) return `${m}p ${s}s`;
+  return `${s}s`;
+}
+
 export function OverviewPage() {
   const { client } = useAuth();
   const {
@@ -88,6 +108,23 @@ export function OverviewPage() {
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; message: string } | null>(null);
+  const demoMode = isDemoClient(client);
+
+  const handleTriggerScenario = async (scenarioId: DemoScenarioId) => {
+    setBusyKey(`sc-${scenarioId}`);
+    try {
+      const result = triggerDemoScenario(client, scenarioId);
+      await Promise.all([refresh(), refreshAlarms()]);
+      setFeedback({ type: "ok", message: result.summary });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        message: err instanceof Error ? err.message : "Không thể kích hoạt kịch bản demo.",
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   // Keep selected device aligned when filtering
   useEffect(() => {
@@ -386,6 +423,41 @@ export function OverviewPage() {
       </div>
 
       {/* 4-Column KPI Strip */}
+      {demoMode && (
+        <SurfaceCard className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-light-on-surface">
+              Mô phỏng tình huống (Chế độ dùng thử)
+            </p>
+            <p className="text-[11px] text-light-on-surface-muted">
+              Kiểm tra nhanh phản ứng tự động giữa các khu vực
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {DEMO_SCENARIOS.map((sc) => {
+              const cls =
+                sc.tone === "critical"
+                  ? "border-light-error/30 bg-light-error-container text-light-on-error-container hover:opacity-90"
+                  : sc.tone === "warning"
+                    ? "border-warning/30 bg-warning-container text-on-warning-container hover:opacity-90"
+                    : "border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container";
+              return (
+                <button
+                  key={sc.id}
+                  type="button"
+                  disabled={busyKey !== null}
+                  title={sc.description}
+                  onClick={() => void handleTriggerScenario(sc.id)}
+                  className={`rounded-sm border px-2.5 py-1.5 text-xs font-medium transition-opacity disabled:opacity-50 ${cls}`}
+                >
+                  {sc.label}
+                </button>
+              );
+            })}
+          </div>
+        </SurfaceCard>
+      )}
+
       <section aria-label="Chỉ số tổng quan" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SurfaceCard className="flex flex-col justify-between gap-3 p-4">
           <div className="flex items-center justify-between gap-2">
@@ -779,6 +851,42 @@ export function OverviewPage() {
             </button>
           </div>
 
+          {/* Gateway Health Diagnostics inside Obsidian Inspector */}
+          {environment?.uptimeSec !== undefined && (
+            <div className="space-y-2 border-t border-dark-outline-variant pt-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-light-inverse-on-surface">Trạm điều khiển trung tâm</span>
+                <span className="text-[11px] text-dark-on-surface-variant">ESP32 · Tự lưu cấu hình</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 rounded-lg bg-dark-surface-container-high p-2.5 text-[11px]">
+                <div>
+                  <span className="block text-dark-on-surface-variant">Tín hiệu Wi-Fi</span>
+                  <span className="tabular-nums font-mono font-medium text-light-inverse-on-surface">
+                    {environment.wifiRssi ?? 0} dBm
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-dark-on-surface-variant">Hoạt động</span>
+                  <span className="tabular-nums font-mono font-medium text-light-inverse-on-surface">
+                    {formatUptime(environment.uptimeSec)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-dark-on-surface-variant">Bộ nhớ trống</span>
+                  <span className="tabular-nums font-mono font-medium text-light-inverse-on-surface">
+                    {environment.freeHeapKb ?? 0} KB
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-dark-on-surface-variant">Kết nối lại</span>
+                  <span className="tabular-nums font-mono font-medium text-light-inverse-on-surface">
+                    {environment.mqttReconnects ?? 0}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Active Alarms inside Obsidian Pane */}
           <div className="space-y-2.5 border-t border-dark-outline-variant pt-4">
             <div className="flex items-center justify-between">
@@ -799,7 +907,7 @@ export function OverviewPage() {
                     <div key={alarm.id.id} className="space-y-2 rounded-lg bg-dark-surface-container-high p-3">
                       <div className="flex items-center justify-between gap-2">
                         <StatusBadge
-                          label={alarm.type}
+                          label={formatAlarmTypeLabel(alarm.type)}
                           variant={alarm.severity === "CRITICAL" ? "error" : "warning"}
                         />
                         <span className="tabular-nums font-mono text-[11px] text-dark-on-surface-variant">
@@ -807,7 +915,7 @@ export function OverviewPage() {
                         </span>
                       </div>
                       <p className="text-[11px] text-dark-on-surface-variant">
-                        {alarm.originatorName ?? alarm.originator.id}
+                        {formatDeviceLabel(alarm.originatorName)}
                       </p>
                       <div className="flex items-center gap-2">
                         {canAck && (

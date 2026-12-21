@@ -121,7 +121,15 @@ runCheck("1. Wokwi & Firmware Static Validation", () => {
   const delayMatches = sketch.match(/\bdelay\s*\(/g) ?? [];
   assert(delayMatches.length === 0, `Found ${delayMatches.length} blocking delay() call(s) in sketch.ino`);
 
-  console.log(`   Verified ${pinMatches.length} unique ESP32 pins, ADC1 safety, and 0 blocking delay() calls.`);
+  // Assert NVS persistence, Watchdog timer, and Gateway Health telemetry
+  assert(sketchRaw.includes("#include <Preferences.h>"), "sketch.ino missing NVS #include <Preferences.h>");
+  assert(sketchRaw.includes("#include <esp_task_wdt.h>"), "sketch.ino missing Watchdog #include <esp_task_wdt.h>");
+  assert(sketchRaw.includes("esp_task_wdt_reset()"), "sketch.ino loop() must call esp_task_wdt_reset()");
+  for (const key of ["wifiRssi", "uptimeSec", "freeHeapKb", "mqttReconnects"]) {
+    assert(sketchRaw.includes(`"${key}"`), `sketch.ino missing gateway health telemetry key "${key}"`);
+  }
+
+  console.log(`   Verified ${pinMatches.length} unique ESP32 pins, ADC1 safety, NVS/WDT, health keys, and 0 blocking delay() calls.`);
 });
 
 // 2. ThingsBoard Export JSON validation
@@ -152,7 +160,17 @@ runCheck("2. ThingsBoard Export JSON Validation", () => {
     dash.configuration?.widgets && Object.keys(dash.configuration.widgets).length > 0,
     "Dashboard missing configuration.widgets"
   );
-  console.log("   Verified reference config, 3 device profiles with alarms, and overview dashboard.");
+
+  const ruleChainPath = "docs/thingsboard-exports/rule-chains/smartcity-emergency-orchestration.json";
+  const rc = readJson(ruleChainPath);
+  assert(typeof rc.ruleChain?.name === "string" && rc.ruleChain.name.length > 0, "Rule Chain missing name");
+  assert(Array.isArray(rc.metadata?.nodes) && rc.metadata.nodes.length >= 7, "Rule Chain expected >= 7 nodes");
+  assert(Array.isArray(rc.metadata?.connections) && rc.metadata.connections.length >= 6, "Rule Chain expected >= 6 connections");
+  const rcRaw = JSON.stringify(rc);
+  for (const token of ["TbChangeOriginatorNode", "TbSendRPCRequestNode", "EvacuateGate", "EvacuateLight"]) {
+    assert(rcRaw.includes(token), `Rule Chain missing expected token: ${token}`);
+  }
+  console.log("   Verified reference config, 3 device profiles with alarms, overview dashboard, and emergency Rule Chain.");
 });
 
 // 3. Shared SDK

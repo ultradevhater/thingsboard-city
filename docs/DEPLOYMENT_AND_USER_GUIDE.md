@@ -25,6 +25,7 @@ Bạn có thể chọn **Cách A (Tự động bằng script)** hoặc **Cách B
    - 3 Device Profiles kèm Alarm Rules: `SmartStreetlight`, `SmartParking`, `SmartEnvironment`.
    - Thiết bị Gateway: `SmartCity-Gateway-01` (`isGateway: true`).
    - 3 thiết bị logic: `Smart-Streetlight-01`, `Smart-Parking-01`, `Smart-Environment-01` kèm thuộc tính mặc định `SERVER_SCOPE` và `SHARED_SCOPE`.
+   - 2 quan hệ liên thiết bị (`EvacuateGate`, `EvacuateLight`) và Rule Chain **`SmartCity Emergency Orchestration`** (tự động mở rào chắn `EMERGENCY_OPEN` & bật đèn 100% khi `Smart-Environment-01` vượt ngưỡng nguy hiểm).
 
 ### Cách B: Import JSON thủ công qua giao diện ThingsBoard
 Sử dụng các file sẵn có trong `docs/thingsboard-exports/`:
@@ -32,6 +33,8 @@ Sử dụng các file sẵn có trong `docs/thingsboard-exports/`:
   - `profiles/smart-streetlight-profile.json`
   - `profiles/smart-parking-profile.json`
   - `profiles/smart-environment-profile.json`
+- **Rule chains → `+` → Import rule chain**:
+  - `rule-chains/smartcity-emergency-orchestration.json` (kèm nối telemetry `Smart-Environment-01` từ Root Rule Chain để kích hoạt tự động hóa đám mây).
 - **Dashboards → `+` → Import dashboard**:
   - `dashboards/smartcity-overview-dashboard.json`
 - Sau đó tạo Gateway và 3 thiết bị logic theo hướng dẫn trong [PHASE1_THINGSBOARD_SETUP.md](PHASE1_THINGSBOARD_SETUP.md).
@@ -43,6 +46,7 @@ Sử dụng các file sẵn có trong `docs/thingsboard-exports/`:
 1. Mở project `firmware/smartcity_hub/` trên [Wokwi](https://wokwi.com/) (hoặc VS Code Wokwi extension), đảm bảo có đủ `diagram.json`, `sketch.ino`, `libraries.txt`, `wokwi.toml`.
 2. Dán **Gateway Access Token** của `SmartCity-Gateway-01` vào dòng `TB_GATEWAY_TOKEN` trong `firmware/smartcity_hub/sketch.ino`.
    - Nếu giữ nguyên placeholder `YOUR_THINGSBOARD_GATEWAY_TOKEN`, firmware vẫn hoạt động ở chế độ **offline local failsafe** (tự động điều khiển cảm biến, đèn, rào chắn, còi và LCD1602 hiển thị `NET:LOCAL`).
+   - Firmware `v1.1.0` tích hợp **ESP32 NVS (`Preferences.h`)** lưu bền vững 9 ngưỡng cấu hình xuống flash, **Hardware Watchdog Timer (`esp_task_wdt`, 10s)** tự phục hồi khi treo, và phát telemetry sức khỏe Gateway (`wifiRssi`, `uptimeSec`, `freeHeapKb`, `mqttReconnects`).
 3. Nhấn **Start Simulation** và kiểm tra Serial Monitor:
    - Wi-Fi kết nối `Wokwi-GUEST` thành công.
    - MQTT kết nối `mqtt.thingsboard.cloud:1883` và gửi `v1/gateway/connect` cho cả 3 thiết bị.
@@ -131,6 +135,13 @@ Chạy một lệnh duy nhất để xác nhận cả 5 sản phẩm và file JS
 ```powershell
 npm run verify:all
 ```
+
+### Kịch bản mô phỏng sự cố trong Chế độ Demo
+Khi đăng nhập bằng **Dùng thử Chế độ Demo** trên Web Admin, Desktop Console hoặc Mobile App, thanh **Mô phỏng sự cố (Demo · Rule Chain)** cung cấp 5 nút kích hoạt tức thì:
+- **Cháy / Khí gas** (`AQI 820`, `44.5°C`) & **Ngập nước** (`86%`): tạo cảnh báo `CRITICAL` và chạy mô phỏng Rule Chain tự động gửi `EMERGENCY_OPEN` tới bãi đỗ xe + `100%` tới đèn đường.
+- **Đêm + Có người** (`85 lux`, `motion: true` → `NIGHT_ACTIVE`).
+- **Xe vào cổng** (`14.5 cm` → `GATE_OPEN`).
+- **Về bình thường**: khôi phục chế độ `AUTO` và đóng toàn bộ cảnh báo demo.
 
 ---
 

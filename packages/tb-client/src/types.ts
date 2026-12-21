@@ -34,6 +34,10 @@ export const SMART_CITY_DEVICES = {
       "buzzerMuted",
       "lcdPage",
       "fsmState",
+      "wifiRssi",
+      "uptimeSec",
+      "freeHeapKb",
+      "mqttReconnects",
     ] as const,
     defaultConfig: {
       tempAlarmThreshold: 38.0,
@@ -174,6 +178,10 @@ export interface EnvironmentTelemetry {
   buzzerMuted: boolean;
   lcdPage: number;
   fsmState: string;
+  wifiRssi?: number;
+  uptimeSec?: number;
+  freeHeapKb?: number;
+  mqttReconnects?: number;
 }
 
 export interface StreetlightConfig {

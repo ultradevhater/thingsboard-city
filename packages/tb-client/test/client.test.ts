@@ -6,9 +6,15 @@ import {
   TbApiError,
   ThingsBoardClient,
   createDemoClient,
+  formatActionLabel,
+  formatAlarmTypeLabel,
+  formatDeviceLabel,
+  formatRpcResponseSummary,
+  isDemoClient,
   parseEnvironmentTelemetry,
   parseParkingTelemetry,
   parseStreetlightTelemetry,
+  triggerDemoScenario,
 } from "../src/index.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -318,5 +324,97 @@ describe("createDemoClient", () => {
     assert.equal(acked.acknowledged, true);
     const cleared = await client.alarms.clearAlarm(targetId);
     assert.equal(cleared.cleared, true);
+  });
+
+  it("parses gateway health diagnostics and runs cross-device demo scenarios", async () => {
+    const parsedHealth = parseEnvironmentTelemetry({
+      temperature: [{ ts: 4000, value: 30 }],
+      humidity: [{ ts: 4000, value: 60 }],
+      aqi: [{ ts: 4000, value: 220 }],
+      waterLevelPct: [{ ts: 4000, value: 20 }],
+      alarmActive: [{ ts: 4000, value: false }],
+      buzzerMuted: [{ ts: 4000, value: false }],
+      lcdPage: [{ ts: 4000, value: 0 }],
+      fsmState: [{ ts: 4000, value: "NORMAL" }],
+      wifiRssi: [{ ts: 4000, value: -55 }],
+      uptimeSec: [{ ts: 4000, value: 320 }],
+      freeHeapKb: [{ ts: 4000, value: 219 }],
+      mqttReconnects: [{ ts: 4000, value: 2 }],
+    });
+    assert.equal(parsedHealth.wifiRssi, -55);
+    assert.equal(parsedHealth.uptimeSec, 320);
+    assert.equal(parsedHealth.freeHeapKb, 219);
+    assert.equal(parsedHealth.mqttReconnects, 2);
+
+    const normalClient = new ThingsBoardClient({
+      baseUrl: "https://thingsboard.cloud",
+      fetchImpl: async () => jsonResponse({}),
+    });
+    assert.equal(isDemoClient(normalClient), false);
+
+    const demoClient = createDemoClient({ rpcDelayMs: 0 });
+    assert.equal(isDemoClient(demoClient), true);
+
+    const reg = await demoClient.devices.getSmartCityDevices();
+    const lightId = reg.streetlight!.id.id;
+    const parkId = reg.parking!.id.id;
+    const envId = reg.environment!.id.id;
+
+    // Trigger fire/gas scenario -> Rule Chain opens gate & sets streetlight 100%
+    const fireRes = triggerDemoScenario(demoClient, "fire_gas");
+    assert.equal(fireRes.orchestratedActions.length, 2);
+    const envFire = parseEnvironmentTelemetry(await demoClient.telemetry.getLatest(envId));
+    const parkFire = parseParkingTelemetry(await demoClient.telemetry.getLatest(parkId));
+    const lightFire = parseStreetlightTelemetry(await demoClient.telemetry.getLatest(lightId));
+    assert.equal(envFire.alarmActive, true);
+    assert.equal(parkFire.fsmState, "EMERGENCY_OPEN");
+    assert.equal(parkFire.gateOpen, true);
+    assert.equal(lightFire.brightness, 100);
+    assert.ok(envFire.uptimeSec !== undefined && envFire.wifiRssi !== undefined);
+
+    // Flood scenario
+    triggerDemoScenario(demoClient, "flood");
+    const envFlood = parseEnvironmentTelemetry(await demoClient.telemetry.getLatest(envId));
+    assert.ok(envFlood.waterLevelPct >= 80);
+
+    // Night + motion scenario
+    triggerDemoScenario(demoClient, "night_motion");
+    const lightNight = parseStreetlightTelemetry(await demoClient.telemetry.getLatest(lightId));
+    assert.equal(lightNight.fsmState, "NIGHT_ACTIVE");
+
+    // Car arrival scenario
+    triggerDemoScenario(demoClient, "car_arrival");
+    const parkCar = parseParkingTelemetry(await demoClient.telemetry.getLatest(parkId));
+    assert.equal(parkCar.fsmState, "GATE_OPEN");
+
+    // Recover to normal
+    triggerDemoScenario(demoClient, "normal");
+    const envNorm = parseEnvironmentTelemetry(await demoClient.telemetry.getLatest(envId));
+    assert.equal(envNorm.alarmActive, false);
+    const activeAfter = await demoClient.alarms.listAlarms({ searchStatus: "ACTIVE" });
+    assert.equal(activeAfter.totalElements, 0);
+  });
+
+  it("humanizes device names, alarm codes, RPC actions, and responses", () => {
+    assert.equal(formatDeviceLabel("Smart-Environment-01"), "Trạm môi trường Trung tâm");
+    assert.equal(formatDeviceLabel("SYSTEM_AUTO"), "Hệ thống tự động");
+    assert.equal(formatAlarmTypeLabel("GAS_AQI_CRITICAL"), "Cảnh báo khí gas / AQI cao");
+    assert.equal(formatAlarmTypeLabel("FLOOD_CRITICAL"), "Cảnh báo ngập nước");
+    assert.equal(
+      formatActionLabel("setGate", { mode: "MANUAL", action: "EMERGENCY_OPEN" }),
+      "Mở khẩn cấp rào chắn"
+    );
+    assert.equal(
+      formatActionLabel("setLight", JSON.stringify({ mode: "MANUAL", on: true, brightness: 80 })),
+      "Đặt độ sáng đèn 80%"
+    );
+    assert.equal(
+      formatRpcResponseSummary("setGate", { ok: true, gateOpen: true, gateAngle: 90, fsmState: "EMERGENCY_OPEN" }),
+      "Đã mở khẩn cấp rào chắn (90°)"
+    );
+    assert.equal(
+      formatRpcResponseSummary("setLight", { ok: true, mode: "AUTO" }),
+      "Đã chuyển về chế độ tự động"
+    );
   });
 });

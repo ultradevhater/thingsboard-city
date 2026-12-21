@@ -10,15 +10,21 @@ import {
   useWindowDimensions,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import type {
-  EnvironmentTelemetry,
-  LiveTransportMode,
-  ParkingTelemetry,
-  RpcCallResult,
-  SmartCityDeviceRegistry,
-  StreetlightTelemetry,
-  TbAlarm,
-  ThingsBoardClient,
+import {
+  DEMO_SCENARIOS,
+  formatAlarmTypeLabel,
+  formatDeviceLabel,
+  isDemoClient,
+  triggerDemoScenario,
+  type DemoScenarioId,
+  type EnvironmentTelemetry,
+  type LiveTransportMode,
+  type ParkingTelemetry,
+  type RpcCallResult,
+  type SmartCityDeviceRegistry,
+  type StreetlightTelemetry,
+  type TbAlarm,
+  type ThingsBoardClient,
 } from "@smartcity/tb-client";
 import { BrightnessSlider } from "../components/BrightnessSlider";
 import { StatusBadge } from "../components/StatusBadge";
@@ -50,6 +56,15 @@ interface FieldDashboardScreenProps {
 interface Feedback {
   ok: boolean;
   message: string;
+}
+
+function formatUptime(sec: number): string {
+  const total = Math.max(0, Math.floor(sec));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  if (h > 0) return `${h}g ${m}p`;
+  if (m > 0) return `${m}p`;
+  return `${total}s`;
 }
 
 export function FieldDashboardScreen({
@@ -154,6 +169,22 @@ export function FieldDashboardScreen({
   const envId = registry.environment?.id.id;
   const anyBusy = busyKey !== null;
   const topAlarm = activeAlarms[0];
+  const demoMode = isDemoClient(client);
+
+  const handleRunScenario = (scenarioId: DemoScenarioId) => {
+    triggerImpactHaptic(scenarioId === "fire_gas" || scenarioId === "flood");
+    try {
+      const res = triggerDemoScenario(client, scenarioId);
+      setFeedback({ ok: true, message: res.summary });
+      onRefresh();
+      void onAlarmsChanged();
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : "Không thể kích hoạt kịch bản demo.",
+      });
+    }
+  };
 
   const statusDotColor =
     transport === "websocket"
@@ -186,7 +217,7 @@ export function FieldDashboardScreen({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Mở danh sách cảnh báo: ${topAlarm.type}`}
+              accessibilityLabel={`Mở danh sách cảnh báo: ${formatAlarmTypeLabel(topAlarm.type)}`}
               style={styles.alertLeft}
               onPress={onOpenAlertsTab}
             >
@@ -207,7 +238,7 @@ export function FieldDashboardScreen({
                     topAlarm.severity === "CRITICAL" && { color: t.colors.dangerText },
                   ]}
                 >
-                  {topAlarm.type} · {formatTime(topAlarm.createdTime).slice(0, 5)}
+                  {formatAlarmTypeLabel(topAlarm.type)} · {formatTime(topAlarm.createdTime).slice(0, 5)}
                 </Text>
                 <Text
                   style={[
@@ -215,14 +246,14 @@ export function FieldDashboardScreen({
                     topAlarm.severity === "CRITICAL" && { color: t.colors.dangerText },
                   ]}
                 >
-                  {topAlarm.originatorName ?? topAlarm.originator.id}
+                  {formatDeviceLabel(topAlarm.originatorName)}
                   {activeAlarms.length > 1 ? ` (+${activeAlarms.length - 1} cảnh báo khác)` : ""}
                 </Text>
               </View>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Xác nhận cảnh báo ${topAlarm.type}`}
+              accessibilityLabel={`Xác nhận cảnh báo ${formatAlarmTypeLabel(topAlarm.type)}`}
               accessibilityState={{ disabled: anyBusy, busy: busyKey === `ack-${topAlarm.id.id}` }}
               disabled={anyBusy}
               onPress={() => void handleAckTopAlarm(topAlarm.id.id)}
@@ -273,6 +304,53 @@ export function FieldDashboardScreen({
             >
               <Ionicons name="close" size={18} color={t.colors.muted} />
             </Pressable>
+          </View>
+        )}
+
+        {/* Demo Scenario Triggers (Rule Chain Simulation) */}
+        {demoMode && (
+          <View style={styles.card}>
+            <View style={styles.cardHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Mô phỏng tình huống</Text>
+                <Text style={styles.cardSubtitle}>Kiểm tra nhanh phản ứng tự động giữa các thiết bị</Text>
+              </View>
+            </View>
+            <View style={styles.scenarioWrap}>
+              {DEMO_SCENARIOS.map((sc) => {
+                const isCrit = sc.tone === "critical";
+                const isWarn = sc.tone === "warning";
+                return (
+                  <Pressable
+                    key={sc.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Kích hoạt kịch bản ${sc.label}`}
+                    accessibilityState={{ disabled: anyBusy }}
+                    disabled={anyBusy}
+                    onPress={() => handleRunScenario(sc.id)}
+                    android_ripple={{ color: t.colors.ripple }}
+                    style={({ pressed }) => [
+                      styles.scenarioBtn,
+                      isCrit && styles.scenarioBtnCrit,
+                      isWarn && styles.scenarioBtnWarn,
+                      pressed && styles.pressed,
+                      anyBusy && styles.disabled,
+                    ]}
+                  >
+                    <Text
+                      maxFontSizeMultiplier={1.3}
+                      style={[
+                        styles.scenarioBtnText,
+                        isCrit && styles.scenarioBtnTextCrit,
+                        isWarn && styles.scenarioBtnTextWarn,
+                      ]}
+                    >
+                      {sc.shortLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         )}
 
@@ -741,6 +819,11 @@ export function FieldDashboardScreen({
             <Text style={styles.obsidianSub} numberOfLines={1}>
               {userEmail} · {formatRelativeAge(environment?.ts ?? parking?.ts ?? streetlight?.ts)}
             </Text>
+            {environment?.uptimeSec !== undefined && (
+              <Text style={styles.obsidianHealth} numberOfLines={1}>
+                Wi-Fi {environment.wifiRssi ?? 0} dBm · Hoạt động {formatUptime(environment.uptimeSec)} · Bộ nhớ {environment.freeHeapKb ?? 0} KB
+              </Text>
+            )}
           </View>
           <View style={styles.obsidianStatus}>
             <View style={[styles.obsidianDot, { backgroundColor: statusDotColor }]} />
@@ -1035,6 +1118,47 @@ function createStyles(t: AppTheme) {
       fontSize: 11,
       color: t.colors.obsidianMuted,
       marginTop: 2,
+    },
+    obsidianHealth: {
+      fontSize: 11,
+      color: t.colors.obsidianMuted,
+      marginTop: 3,
+      fontVariant: ["tabular-nums"],
+    },
+    scenarioWrap: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    scenarioBtn: {
+      minHeight: TOUCH_TARGET_MIN,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: t.radius.md,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surfaceLow,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    scenarioBtnCrit: {
+      borderColor: t.colors.dangerBorder,
+      backgroundColor: t.colors.dangerSoft,
+    },
+    scenarioBtnWarn: {
+      borderColor: t.colors.amberBorder,
+      backgroundColor: t.colors.amberSoft,
+    },
+    scenarioBtnText: {
+      fontSize: 12.5,
+      fontWeight: "600",
+      color: t.colors.text,
+    },
+    scenarioBtnTextCrit: {
+      color: t.colors.dangerText,
+    },
+    scenarioBtnTextWarn: {
+      color: t.colors.amberText,
     },
     obsidianStatus: {
       flexDirection: "row",

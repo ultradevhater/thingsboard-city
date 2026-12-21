@@ -8,6 +8,7 @@ const repoRoot = path.resolve(__dirname, "../../..");
 const exportsDir = path.join(repoRoot, "docs", "thingsboard-exports");
 const refPath = path.join(exportsDir, "device-config-reference.json");
 const profilesDir = path.join(exportsDir, "profiles");
+const ruleChainPath = path.join(exportsDir, "rule-chains", "smartcity-emergency-orchestration.json");
 
 const PROFILE_FILES = [
   "smart-streetlight-profile.json",
@@ -79,7 +80,19 @@ function validateLocalAssets() {
     }
   }
 
-  return { ref, profiles };
+  if (!fs.existsSync(ruleChainPath)) {
+    throw new Error(`Missing rule chain export: ${ruleChainPath}`);
+  }
+  const ruleChain = readJson(ruleChainPath);
+  if (
+    !ruleChain.ruleChain?.name ||
+    !Array.isArray(ruleChain.metadata?.nodes) ||
+    !Array.isArray(ruleChain.metadata?.connections)
+  ) {
+    throw new Error("Invalid rule chain JSON: expected ruleChain.name, metadata.nodes, metadata.connections.");
+  }
+
+  return { ref, profiles, ruleChain };
 }
 
 async function listProfiles(client) {
@@ -145,14 +158,52 @@ async function ensureLogicalDevice(client, devSpec, profileId) {
   return device;
 }
 
+async function ensureRelation(client, fromId, toId, type) {
+  await client.request("/api/relation", {
+    method: "POST",
+    body: {
+      from: { entityType: "DEVICE", id: fromId },
+      to: { entityType: "DEVICE", id: toId },
+      type,
+      typeGroup: "COMMON",
+    },
+  });
+  console.log(`      [=] Relation ensured: ${type}`);
+}
+
+async function ensureEmergencyRuleChain(client, template) {
+  const page = await client.request("/api/ruleChains?pageSize=100&page=0");
+  const existingList = Array.isArray(page?.data) ? page.data : [];
+  const existing = existingList.find((rc) => rc.name === template.ruleChain.name);
+  if (existing) {
+    console.log(`      [OK] Rule Chain exists: ${existing.name} (${existing.id.id})`);
+    return existing;
+  }
+
+  const created = await client.request("/api/ruleChain", {
+    method: "POST",
+    body: template.ruleChain,
+  });
+  await client.request("/api/ruleChain/metadata", {
+    method: "POST",
+    body: {
+      ...template.metadata,
+      ruleChainId: created.id,
+    },
+  });
+  console.log(`      [+] Created Rule Chain: ${created.name} (${created.id.id})`);
+  return created;
+}
+
 async function main() {
-  const { ref, profiles } = validateLocalAssets();
+  const { ref, profiles, ruleChain } = validateLocalAssets();
 
   if (dryRun) {
     console.log("Dry-run validation passed.");
-    console.log(`Gateway : ${ref.mqtt.gatewayDevice.name}`);
-    console.log(`Profiles: ${Array.from(profiles.keys()).join(", ")}`);
-    console.log(`Devices : ${ref.devices.map((d) => `${d.name} (${d.deviceProfile})`).join(", ")}`);
+    console.log(`Gateway   : ${ref.mqtt.gatewayDevice.name}`);
+    console.log(`Profiles  : ${Array.from(profiles.keys()).join(", ")}`);
+    console.log(`Devices   : ${ref.devices.map((d) => `${d.name} (${d.deviceProfile})`).join(", ")}`);
+    console.log(`RuleChain : ${ruleChain.ruleChain.name} (${ruleChain.metadata.nodes.length} nodes, ${ruleChain.metadata.connections.length} links)`);
     return;
   }
 
@@ -168,12 +219,12 @@ async function main() {
 
   const client = new ThingsBoardClient({ baseUrl });
 
-  console.log(`[1/4] Logging into ${baseUrl} as ${username}...`);
+  console.log(`[1/5] Logging into ${baseUrl} as ${username}...`);
   await client.login(username, password);
   const user = await client.getCurrentUser();
   console.log(`      Authenticated: ${user.email} (${user.authority})`);
 
-  console.log("[2/4] Ensuring Device Profiles & Alarm Rules...");
+  console.log("[2/5] Ensuring Device Profiles & Alarm Rules...");
   const existingProfiles = await listProfiles(client);
   const profileMap = new Map(existingProfiles.map((p) => [p.name, p]));
   const profileIdByName = new Map();
@@ -183,7 +234,7 @@ async function main() {
     profileIdByName.set(name, ensured.id);
   }
 
-  console.log("[3/4] Ensuring Gateway Device & Access Token...");
+  console.log("[3/5] Ensuring Gateway Device & Access Token...");
   const gw = await ensureGateway(client, ref.mqtt.gatewayDevice.name);
   const creds = await client.devices.getDeviceCredentials(gw.id.id);
   const gwToken = creds.credentialsId;
@@ -193,14 +244,29 @@ async function main() {
     }`
   );
 
-  console.log("[4/4] Ensuring 3 Logical Devices & Default Attributes...");
+  console.log("[4/5] Ensuring 3 Logical Devices & Default Attributes...");
+  const devicesByName = new Map();
   for (const devSpec of ref.devices) {
     const profileId = profileIdByName.get(devSpec.deviceProfile);
-    await ensureLogicalDevice(client, devSpec, profileId);
+    const dev = await ensureLogicalDevice(client, devSpec, profileId);
+    devicesByName.set(devSpec.name, dev);
   }
+
+  console.log("[5/5] Ensuring Cross-Device Relations & Emergency Rule Chain...");
+  const envDev = devicesByName.get("Smart-Environment-01");
+  const parkDev = devicesByName.get("Smart-Parking-01");
+  const lightDev = devicesByName.get("Smart-Streetlight-01");
+  if (envDev && parkDev) {
+    await ensureRelation(client, envDev.id.id, parkDev.id.id, "EvacuateGate");
+  }
+  if (envDev && lightDev) {
+    await ensureRelation(client, envDev.id.id, lightDev.id.id, "EvacuateLight");
+  }
+  await ensureEmergencyRuleChain(client, ruleChain);
 
   console.log("\nProvisioning completed successfully.");
   console.log("Next step: paste the Gateway Access Token into TB_GATEWAY_TOKEN in firmware/smartcity_hub/sketch.ino.");
+  console.log("Optional: route Smart-Environment-01 telemetry in Root Rule Chain -> 'SmartCity Emergency Orchestration' to enable live cloud evacuation RPCs.");
 }
 
 main().catch((err) => {

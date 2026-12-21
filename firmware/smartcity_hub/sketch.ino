@@ -23,6 +23,9 @@
 #include <ESP32Servo.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
+#include <Preferences.h>
+#include <esp_task_wdt.h>
+#include <esp_idf_version.h>
 #include <math.h>
 #include <string.h>
 
@@ -35,7 +38,8 @@ const char* TB_MQTT_HOST      = "mqtt.thingsboard.cloud";
 const uint16_t TB_MQTT_PORT   = 1883;
 const char* TB_GATEWAY_TOKEN  = "YOUR_THINGSBOARD_GATEWAY_TOKEN";
 const char* TB_TOKEN_DEFAULT  = "YOUR_THINGSBOARD_GATEWAY_TOKEN";
-const char* FIRMWARE_VERSION  = "1.0.0";
+const char* FIRMWARE_VERSION  = "1.1.0";
+constexpr uint32_t WDT_TIMEOUT_SEC = 10;
 
 const char* DEV_LIGHT         = "Smart-Streetlight-01";
 const char* TYPE_LIGHT        = "SmartStreetlight";
@@ -197,6 +201,7 @@ PubSubClient      mqtt(wifiClient);
 DHT               dht(PIN_DHT, DHT22);
 Servo             gateServo;
 LiquidCrystal_I2C lcd(LCD_ADDR, LCD_COLS, LCD_ROWS);
+Preferences       nvsPrefs;
 
 Config             cfg;
 StreetlightRuntime lightSys;
@@ -216,6 +221,8 @@ unsigned long lastMqttRetryMs  = 0;
 bool telemetryDirty     = true;
 bool offlineNoticeShown = false;
 bool wifiWasConnected   = false;
+bool mqttHasConnectedOnce = false;
+uint32_t mqttReconnects   = 0;
 
 // ============================================================================
 // 6. HELPERS & STATE NAME FORMATTERS
@@ -613,14 +620,54 @@ void populateParkingTelemetry(JsonObject obj) {
 }
 
 void populateEnvTelemetry(JsonObject obj) {
-  obj["temperature"]   = roundf(envSys.temperature * 10.0f) / 10.0f;
-  obj["humidity"]      = roundf(envSys.humidity * 10.0f) / 10.0f;
-  obj["aqi"]           = envSys.aqi;
-  obj["waterLevelPct"] = envSys.waterLevelPct;
-  obj["alarmActive"]   = envSys.alarmActive;
-  obj["buzzerMuted"]   = envSys.buzzerMuted;
-  obj["lcdPage"]       = envSys.lcdPage;
-  obj["fsmState"]      = envStateName(envSys.state);
+  obj["temperature"]    = roundf(envSys.temperature * 10.0f) / 10.0f;
+  obj["humidity"]       = roundf(envSys.humidity * 10.0f) / 10.0f;
+  obj["aqi"]            = envSys.aqi;
+  obj["waterLevelPct"]  = envSys.waterLevelPct;
+  obj["alarmActive"]    = envSys.alarmActive;
+  obj["buzzerMuted"]    = envSys.buzzerMuted;
+  obj["lcdPage"]        = envSys.lcdPage;
+  obj["fsmState"]       = envStateName(envSys.state);
+  obj["wifiRssi"]       = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+  obj["uptimeSec"]      = (uint32_t)(millis() / 1000UL);
+  obj["freeHeapKb"]     = (uint32_t)(ESP.getFreeHeap() / 1024UL);
+  obj["mqttReconnects"] = mqttReconnects;
+}
+
+// ============================================================================
+// NVS FLASH PERSISTENCE (ESP32 Preferences)
+// ============================================================================
+void loadConfigFromNvs() {
+  if (!nvsPrefs.begin("smartcity", true)) {
+    Serial.println("[NVS] No saved namespace yet; using default thresholds.");
+    return;
+  }
+  cfg.luxThreshold        = clampFloat(nvsPrefs.getFloat("luxThr",    cfg.luxThreshold),        0.0f, 10000.0f);
+  cfg.idleBrightness      = clampInt(  nvsPrefs.getInt("idlePct",     cfg.idleBrightness),      0, 100);
+  cfg.activeBrightness    = clampInt(  nvsPrefs.getInt("activePct",   cfg.activeBrightness),    0, 100);
+  cfg.motionHoldSec       = clampInt(  nvsPrefs.getInt("holdSec",     cfg.motionHoldSec),       1, 300);
+  cfg.occupiedDistanceCm  = clampFloat(nvsPrefs.getFloat("occDist",   cfg.occupiedDistanceCm),  2.0f, 200.0f);
+  cfg.gateAutoCloseSec    = clampInt(  nvsPrefs.getInt("gateSec",     cfg.gateAutoCloseSec),    1, 120);
+  cfg.tempAlarmThreshold  = clampFloat(nvsPrefs.getFloat("tempThr",   cfg.tempAlarmThreshold), -20.0f, 80.0f);
+  cfg.aqiAlarmThreshold   = clampInt(  nvsPrefs.getInt("aqiThr",      cfg.aqiAlarmThreshold),   50, 1000);
+  cfg.floodAlarmThreshold = clampInt(  nvsPrefs.getInt("floodThr",    cfg.floodAlarmThreshold), 5, 100);
+  nvsPrefs.end();
+  Serial.printf("[NVS] Loaded persisted thresholds (lux=%.1f temp=%.1f aqi=%d flood=%d%%)\n",
+                cfg.luxThreshold, cfg.tempAlarmThreshold, cfg.aqiAlarmThreshold, cfg.floodAlarmThreshold);
+}
+
+void saveConfigKeyFloat(const char* nvsKey, float val) {
+  if (!nvsPrefs.begin("smartcity", false)) return;
+  nvsPrefs.putFloat(nvsKey, val);
+  nvsPrefs.end();
+  Serial.printf("[NVS] Saved %s=%.1f to flash.\n", nvsKey, val);
+}
+
+void saveConfigKeyInt(const char* nvsKey, int val) {
+  if (!nvsPrefs.begin("smartcity", false)) return;
+  nvsPrefs.putInt(nvsKey, val);
+  nvsPrefs.end();
+  Serial.printf("[NVS] Saved %s=%d to flash.\n", nvsKey, val);
 }
 
 void publishGatewayConnect(const char* device, const char* type) {
@@ -656,8 +703,10 @@ void publishInitialClientAttributes() {
   JsonObject e = doc[DEV_ENV].to<JsonObject>();
   e["firmwareVersion"] = FIRMWARE_VERSION;
   e["state"]           = envStateName(envSys.state);
+  e["nvsPersisted"]    = true;
+  e["watchdogSec"]     = WDT_TIMEOUT_SEC;
 
-  char payload[384];
+  char payload[448];
   serializeJson(doc, payload, sizeof(payload));
   mqtt.publish(TOPIC_GW_ATTR, payload);
 }
@@ -667,35 +716,71 @@ void applySharedAttributeKey(const char* device, const char* key, JsonVariantCon
 
   if (strcmp(device, DEV_LIGHT) == 0) {
     if (strcmp(key, "luxThreshold") == 0) {
-      cfg.luxThreshold = clampFloat(val.as<float>(), 0.0f, 10000.0f);
+      float next = clampFloat(val.as<float>(), 0.0f, 10000.0f);
+      if (fabsf(next - cfg.luxThreshold) > 0.001f) {
+        cfg.luxThreshold = next;
+        saveConfigKeyFloat("luxThr", next);
+      }
       Serial.printf("[CFG] %s.%s = %.1f\n", device, key, cfg.luxThreshold);
     } else if (strcmp(key, "idleBrightness") == 0) {
-      cfg.idleBrightness = clampInt(val.as<int>(), 0, 100);
+      int next = clampInt(val.as<int>(), 0, 100);
+      if (next != cfg.idleBrightness) {
+        cfg.idleBrightness = next;
+        saveConfigKeyInt("idlePct", next);
+      }
       Serial.printf("[CFG] %s.%s = %d\n", device, key, cfg.idleBrightness);
     } else if (strcmp(key, "activeBrightness") == 0) {
-      cfg.activeBrightness = clampInt(val.as<int>(), 0, 100);
+      int next = clampInt(val.as<int>(), 0, 100);
+      if (next != cfg.activeBrightness) {
+        cfg.activeBrightness = next;
+        saveConfigKeyInt("activePct", next);
+      }
       Serial.printf("[CFG] %s.%s = %d\n", device, key, cfg.activeBrightness);
     } else if (strcmp(key, "motionHoldSec") == 0) {
-      cfg.motionHoldSec = clampInt(val.as<int>(), 1, 300);
+      int next = clampInt(val.as<int>(), 1, 300);
+      if (next != cfg.motionHoldSec) {
+        cfg.motionHoldSec = next;
+        saveConfigKeyInt("holdSec", next);
+      }
       Serial.printf("[CFG] %s.%s = %d\n", device, key, cfg.motionHoldSec);
     }
   } else if (strcmp(device, DEV_PARKING) == 0) {
     if (strcmp(key, "occupiedDistanceCm") == 0) {
-      cfg.occupiedDistanceCm = clampFloat(val.as<float>(), 2.0f, 200.0f);
+      float next = clampFloat(val.as<float>(), 2.0f, 200.0f);
+      if (fabsf(next - cfg.occupiedDistanceCm) > 0.001f) {
+        cfg.occupiedDistanceCm = next;
+        saveConfigKeyFloat("occDist", next);
+      }
       Serial.printf("[CFG] %s.%s = %.1f\n", device, key, cfg.occupiedDistanceCm);
     } else if (strcmp(key, "gateAutoCloseSec") == 0) {
-      cfg.gateAutoCloseSec = clampInt(val.as<int>(), 1, 120);
+      int next = clampInt(val.as<int>(), 1, 120);
+      if (next != cfg.gateAutoCloseSec) {
+        cfg.gateAutoCloseSec = next;
+        saveConfigKeyInt("gateSec", next);
+      }
       Serial.printf("[CFG] %s.%s = %d\n", device, key, cfg.gateAutoCloseSec);
     }
   } else if (strcmp(device, DEV_ENV) == 0) {
     if (strcmp(key, "tempAlarmThreshold") == 0) {
-      cfg.tempAlarmThreshold = clampFloat(val.as<float>(), -20.0f, 80.0f);
+      float next = clampFloat(val.as<float>(), -20.0f, 80.0f);
+      if (fabsf(next - cfg.tempAlarmThreshold) > 0.001f) {
+        cfg.tempAlarmThreshold = next;
+        saveConfigKeyFloat("tempThr", next);
+      }
       Serial.printf("[CFG] %s.%s = %.1f\n", device, key, cfg.tempAlarmThreshold);
     } else if (strcmp(key, "aqiAlarmThreshold") == 0) {
-      cfg.aqiAlarmThreshold = clampInt(val.as<int>(), 50, 1000);
+      int next = clampInt(val.as<int>(), 50, 1000);
+      if (next != cfg.aqiAlarmThreshold) {
+        cfg.aqiAlarmThreshold = next;
+        saveConfigKeyInt("aqiThr", next);
+      }
       Serial.printf("[CFG] %s.%s = %d\n", device, key, cfg.aqiAlarmThreshold);
     } else if (strcmp(key, "floodAlarmThreshold") == 0) {
-      cfg.floodAlarmThreshold = clampInt(val.as<int>(), 5, 100);
+      int next = clampInt(val.as<int>(), 5, 100);
+      if (next != cfg.floodAlarmThreshold) {
+        cfg.floodAlarmThreshold = next;
+        saveConfigKeyInt("floodThr", next);
+      }
       Serial.printf("[CFG] %s.%s = %d\n", device, key, cfg.floodAlarmThreshold);
     }
   }
@@ -937,7 +1022,7 @@ void publishTelemetry(unsigned long now) {
   JsonObject eObj = doc[DEV_ENV].to<JsonArray>().add<JsonObject>();
   populateEnvTelemetry(eObj);
 
-  char payload[1024];
+  char payload[1280];
   size_t len = serializeJson(doc, payload, sizeof(payload));
   if (mqtt.publish(TOPIC_GW_TELEM, payload, len)) {
     Serial.printf("[TELEM] (%u bytes) L:%d%% P:%s(%0.fcm) E:T%.1f/AQI%d/FLD%d%%\n",
@@ -989,7 +1074,11 @@ void maintainNetwork(unsigned long now) {
 
       Serial.printf("[MQTT] Connecting to %s:%u as %s...\n", TB_MQTT_HOST, TB_MQTT_PORT, clientId);
       if (mqtt.connect(clientId, TB_GATEWAY_TOKEN, nullptr)) {
-        Serial.println("[MQTT] Connected to ThingsBoard Cloud!");
+        if (mqttHasConnectedOnce) {
+          mqttReconnects++;
+        }
+        mqttHasConnectedOnce = true;
+        Serial.printf("[MQTT] Connected to ThingsBoard Cloud! (reconnects=%u)\n", (unsigned)mqttReconnects);
 
         mqtt.subscribe(TOPIC_GW_ATTR);
         mqtt.subscribe(TOPIC_GW_ATTR_RSP);
@@ -1059,6 +1148,9 @@ void setup() {
   printLcdLine(0, "SmartCity Hub");
   printLcdLine(1, "Dang khoi dong..");
 
+  // Load persisted thresholds from ESP32 NVS flash
+  loadConfigFromNvs();
+
   // Networking
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -1068,10 +1160,25 @@ void setup() {
   mqtt.setKeepAlive(60);
   mqtt.setCallback(handleMqttMessage);
 
-  Serial.println("[BOOT] Local FSMs active. Attempting Wi-Fi + ThingsBoard MQTT...");
+  // Hardware Task Watchdog (ESP-IDF v4 & v5 compatible)
+#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+  esp_task_wdt_config_t wdtCfg = {
+    .timeout_ms = WDT_TIMEOUT_SEC * 1000,
+    .idle_core_mask = 0,
+    .trigger_panic = true
+  };
+  esp_task_wdt_reconfigure(&wdtCfg);
+  esp_task_wdt_add(NULL);
+#else
+  esp_task_wdt_init(WDT_TIMEOUT_SEC, true);
+  esp_task_wdt_add(NULL);
+#endif
+
+  Serial.println("[BOOT] Local FSMs + NVS + WDT active. Attempting Wi-Fi + ThingsBoard MQTT...");
 }
 
 void loop() {
+  esp_task_wdt_reset();
   unsigned long now = millis();
 
   pollSensors(now);

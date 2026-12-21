@@ -1,5 +1,7 @@
 import {
   ThingsBoardClient,
+  formatActionLabel,
+  formatDeviceLabel,
   type TbAlarmSeverity,
   type TbAlarmStatus,
   type TbAuthTokens,
@@ -139,17 +141,16 @@ export function formatTimeMs(ts: number): string {
 }
 
 export function buildRpcLogCsv(entries: RpcLogEntry[]): string {
-  const header = ["Thời gian", "Thiết bị", "Lệnh RPC", "Tham số", "Trạng thái", "Độ trễ (ms)", "Phản hồi"]
+  const header = ["Thời gian", "Khu vực", "Thao tác", "Trạng thái", "Độ trễ (ms)", "Kết quả"]
     .map(csvCell)
     .join(",");
 
   const rows = entries.map((e) =>
     [
       formatTimeMs(e.timestamp),
-      e.deviceName,
-      e.method,
-      e.params,
-      e.status,
+      formatDeviceLabel(e.deviceName),
+      formatActionLabel(e.method, e.params),
+      e.status === "OK" ? "Thành công" : "Lỗi",
       e.latencyMs,
       e.response,
     ]

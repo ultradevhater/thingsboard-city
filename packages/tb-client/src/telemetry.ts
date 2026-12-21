@@ -79,7 +79,7 @@ export function parseParkingTelemetry(map: TbTelemetryMap): ParkingTelemetry {
 }
 
 export function parseEnvironmentTelemetry(map: TbTelemetryMap): EnvironmentTelemetry {
-  return {
+  const result: EnvironmentTelemetry = {
     ts: maxTs(map),
     temperature: toNumber(latestEntry(map, "temperature")?.value, 0),
     humidity: toNumber(latestEntry(map, "humidity")?.value, 0),
@@ -90,6 +90,17 @@ export function parseEnvironmentTelemetry(map: TbTelemetryMap): EnvironmentTelem
     lcdPage: toNumber(latestEntry(map, "lcdPage")?.value, 0),
     fsmState: toStringVal(latestEntry(map, "fsmState")?.value, "UNKNOWN"),
   };
+
+  const wifiRssi = latestEntry(map, "wifiRssi");
+  if (wifiRssi !== undefined) result.wifiRssi = toNumber(wifiRssi.value, 0);
+  const uptimeSec = latestEntry(map, "uptimeSec");
+  if (uptimeSec !== undefined) result.uptimeSec = toNumber(uptimeSec.value, 0);
+  const freeHeapKb = latestEntry(map, "freeHeapKb");
+  if (freeHeapKb !== undefined) result.freeHeapKb = toNumber(freeHeapKb.value, 0);
+  const mqttReconnects = latestEntry(map, "mqttReconnects");
+  if (mqttReconnects !== undefined) result.mqttReconnects = toNumber(mqttReconnects.value, 0);
+
+  return result;
 }
 
 export interface TelemetrySubscribeOptions {
