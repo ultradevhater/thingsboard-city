@@ -928,14 +928,14 @@ void publishTelemetry(unsigned long now) {
   telemetryDirty = false;
 
   JsonDocument doc;
-  JsonObject lArr = doc[DEV_LIGHT].to<JsonArray>().add<JsonObject>()["values"].to<JsonObject>();
-  populateLightTelemetry(lArr);
+  JsonObject lObj = doc[DEV_LIGHT].to<JsonArray>().add<JsonObject>();
+  populateLightTelemetry(lObj);
 
-  JsonObject pArr = doc[DEV_PARKING].to<JsonArray>().add<JsonObject>()["values"].to<JsonObject>();
-  populateParkingTelemetry(pArr);
+  JsonObject pObj = doc[DEV_PARKING].to<JsonArray>().add<JsonObject>();
+  populateParkingTelemetry(pObj);
 
-  JsonObject eArr = doc[DEV_ENV].to<JsonArray>().add<JsonObject>()["values"].to<JsonObject>();
-  populateEnvTelemetry(eArr);
+  JsonObject eObj = doc[DEV_ENV].to<JsonArray>().add<JsonObject>();
+  populateEnvTelemetry(eObj);
 
   char payload[1024];
   size_t len = serializeJson(doc, payload, sizeof(payload));
