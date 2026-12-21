@@ -4,7 +4,7 @@ import type {
   TbAlarmStatus,
   TbTelemetryMap,
 } from "@smartcity/tb-client";
-import { theme } from "../theme";
+import { lightTheme, type AppTheme } from "../theme";
 
 export const ALARM_STATUS_VI: Record<TbAlarmStatus, string> = {
   ACTIVE_UNACK: "Đang hoạt động – Chưa xác nhận",
@@ -21,36 +21,37 @@ export const ALARM_SEVERITY_VI: Record<TbAlarmSeverity, string> = {
   INDETERMINATE: "Không xác định",
 };
 
-export const SEVERITY_COLORS: Record<
-  TbAlarmSeverity,
-  { bg: string; text: string; border: string }
-> = {
-  CRITICAL: {
-    bg: theme.colors.dangerSoft,
-    text: theme.colors.danger,
-    border: "#FCA5A5",
-  },
-  MAJOR: {
-    bg: "#FFEDD5",
-    text: "#C2410C",
-    border: "#FDBA74",
-  },
-  MINOR: {
-    bg: theme.colors.amberSoft,
-    text: theme.colors.amber,
-    border: "#FCD34D",
-  },
-  WARNING: {
-    bg: theme.colors.amberSoft,
-    text: "#B45309",
-    border: "#FCD34D",
-  },
-  INDETERMINATE: {
-    bg: "#E2E8F0",
-    text: theme.colors.textSecondary,
-    border: theme.colors.borderStrong,
-  },
-};
+export function getSeverityColors(
+  t: AppTheme = lightTheme
+): Record<TbAlarmSeverity, { bg: string; text: string; border: string }> {
+  return {
+    CRITICAL: {
+      bg: t.colors.dangerSoft,
+      text: t.colors.dangerText,
+      border: t.colors.dangerBorder,
+    },
+    MAJOR: {
+      bg: t.colors.amberSoft,
+      text: t.colors.amberText,
+      border: t.colors.amberBorder,
+    },
+    MINOR: {
+      bg: t.colors.surfaceLow,
+      text: t.colors.textSecondary,
+      border: t.colors.border,
+    },
+    WARNING: {
+      bg: t.colors.amberSoft,
+      text: t.colors.amberText,
+      border: t.colors.amberBorder,
+    },
+    INDETERMINATE: {
+      bg: t.colors.surfaceMid,
+      text: t.colors.textSecondary,
+      border: t.colors.border,
+    },
+  };
+}
 
 export const FSM_LABELS_VI: Record<string, string> = {
   DAY_OFF: "Ban ngày (Tắt)",

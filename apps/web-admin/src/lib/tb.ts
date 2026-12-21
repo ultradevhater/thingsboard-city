@@ -163,28 +163,28 @@ export const SEVERITY_META: Record<
 > = {
   CRITICAL: {
     label: "Nghiêm trọng",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
-    dotClass: "bg-rose-500",
+    badgeClass: "bg-light-error-container text-light-on-error-container border-light-error/30",
+    dotClass: "bg-light-error",
   },
   MAJOR: {
     label: "Mức cao",
-    badgeClass: "bg-orange-50 text-orange-700 border-orange-200",
-    dotClass: "bg-orange-500",
+    badgeClass: "bg-warning-container text-on-warning-container border-warning/30",
+    dotClass: "bg-warning",
   },
   WARNING: {
     label: "Cảnh báo",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
-    dotClass: "bg-amber-500",
+    badgeClass: "bg-warning-container text-on-warning-container border-warning/30",
+    dotClass: "bg-warning",
   },
   MINOR: {
     label: "Mức nhẹ",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
-    dotClass: "bg-sky-500",
+    badgeClass: "bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant",
+    dotClass: "bg-light-primary",
   },
   INDETERMINATE: {
     label: "Chưa rõ",
-    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-    dotClass: "bg-slate-400",
+    badgeClass: "bg-light-surface-container text-light-on-surface-variant border-light-outline-variant",
+    dotClass: "bg-light-outline",
   },
 };
 
@@ -194,19 +194,19 @@ export const ALARM_STATUS_META: Record<
 > = {
   ACTIVE_UNACK: {
     label: "Đang mở · Chưa xác nhận",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
+    badgeClass: "bg-light-error-container text-light-on-error-container border-light-error/30",
   },
   ACTIVE_ACK: {
     label: "Đang mở · Đã xác nhận",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+    badgeClass: "bg-warning-container text-on-warning-container border-warning/30",
   },
   CLEARED_UNACK: {
     label: "Đã hết · Chưa xác nhận",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
+    badgeClass: "bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant",
   },
   CLEARED_ACK: {
     label: "Đã xử lý",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    badgeClass: "bg-success-container text-on-success-container border-success/30",
   },
 };
 

@@ -2,8 +2,64 @@
 @import "leaflet/dist/leaflet.css";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Fonts */
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Stitch Semantic Colors */
+  --color-success: #15803D;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #DCFCE7;
+  --color-on-success-container: #14532D;
+
+  --color-warning: #B45309;
+  --color-on-warning: #FFFFFF;
+  --color-warning-container: #FEF3C7;
+  --color-on-warning-container: #78350F;
+
+  --color-light-primary: #780037;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #9D174D;
+  --color-light-on-primary-container: #FFFFFF;
+
+  --color-light-secondary: #43474C;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #E0E3E8;
+  --color-light-on-secondary-container: #181C20;
+
+  --color-light-error: #BA1A1A;
+  --color-light-on-error: #FFFFFF;
+  --color-light-error-container: #FFDAD6;
+  --color-light-on-error-container: #93000A;
+
+  --color-light-background: #F7F9FF;
+  --color-light-on-background: #181C20;
+  --color-light-surface: #F7F9FF;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F1F4F9;
+  --color-light-surface-container: #EBEEF3;
+  --color-light-surface-container-high: #E5E8EE;
+  --color-light-surface-container-highest: #E0E3E8;
+  --color-light-on-surface: #181C20;
+  --color-light-on-surface-variant: #43474C;
+  --color-light-on-surface-muted: #5C6066;
+  --color-light-outline: #74777C;
+  --color-light-outline-variant: #C3C7CC;
+
+  /* Obsidian Contrast Panel */
+  --color-light-inverse-surface: #181C20;
+  --color-light-inverse-on-surface: #EEF1F6;
+  --color-light-inverse-primary: #FFB1C3;
+
+  --color-dark-surface-container-lowest: #0B0F12;
+  --color-dark-surface-container-low: #181C20;
+  --color-dark-surface-container: #1C2024;
+  --color-dark-surface-container-high: #262A2E;
+  --color-dark-surface-container-highest: #313539;
+  --color-dark-on-surface: #E0E3E8;
+  --color-dark-on-surface-variant: #A8ABB1;
+  --color-dark-outline: #74777C;
+  --color-dark-outline-variant: #43474C;
 }
 
 @layer base {
@@ -15,8 +71,69 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #F7F9FF;
+    color: #181C20;
+  }
+
+  ::selection {
+    background-color: #FDE7EF;
+    color: #780037;
+  }
+
+  input,
+  textarea {
+    caret-color: #780037;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input[type="range"]:focus-visible {
+    outline: 2px solid #780037;
+    outline-offset: 2px;
+  }
+
+  .bg-light-inverse-surface button:focus-visible,
+  .bg-light-inverse-surface a:focus-visible,
+  .bg-dark-surface-container-high button:focus-visible {
+    outline-color: #FFB1C3;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #C3C7CC;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #74777C;
+}
+
+.obsidian-scroll::-webkit-scrollbar-thumb {
+  background: #43474C;
+}
+
+.obsidian-scroll::-webkit-scrollbar-thumb:hover {
+  background: #74777C;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-spin {
+    animation: none;
+    opacity: 0.72;
   }
 }
 
@@ -27,11 +144,18 @@
 .leaflet-container {
   font-family: var(--font-sans);
   z-index: 1;
+  background-color: #F1F4F9;
 }
 
 .leaflet-popup-content-wrapper {
-  border-radius: 10px;
-  box-shadow: 0 10px 25px -5px rgb(15 23 42 / 0.16), 0 4px 10px -4px rgb(15 23 42 / 0.08);
+  border-radius: 8px;
+  border: 1px solid #C3C7CC;
+  background-color: #FFFFFF;
+  box-shadow: 0 8px 24px -6px rgb(24 28 32 / 0.14);
+}
+
+.leaflet-popup-tip {
+  background-color: #FFFFFF;
 }
 
 .leaflet-popup-content {

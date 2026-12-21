@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
+  BackHandler,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   parseEnvironmentTelemetry,
   parseParkingTelemetry,
@@ -21,15 +28,34 @@ import {
   type TbUser,
   type ThingsBoardClient,
 } from "@smartcity/tb-client";
+import { StatusBadge } from "./src/components/StatusBadge";
 import { createMobileTbClient, loadSavedHost } from "./src/lib/storage";
 import { mergeTelemetry } from "./src/lib/format";
 import { LoginScreen } from "./src/screens/LoginScreen";
-import { MonitorScreen, type ControlSection } from "./src/screens/MonitorScreen";
-import { ControlScreen } from "./src/screens/ControlScreen";
+import { FieldDashboardScreen } from "./src/screens/FieldDashboardScreen";
 import { AlertsScreen } from "./src/screens/AlertsScreen";
-import { theme } from "./src/theme";
+import { useAppTheme, TOUCH_TARGET_MIN, type AppTheme } from "./src/theme";
+import { triggerImpactHaptic, triggerSelectionHaptic } from "./src/lib/haptics";
 
-type TabKey = "monitor" | "control" | "alerts";
+type TabKey = "all" | "control" | "alerts";
+
+interface NavDestination {
+  id: TabKey;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  iconActive: keyof typeof Ionicons.glyphMap;
+}
+
+const NAV_DESTINATIONS: NavDestination[] = [
+  { id: "all", label: "Tất cả", icon: "grid-outline", iconActive: "grid" },
+  { id: "control", label: "Điều khiển", icon: "options-outline", iconActive: "options" },
+  {
+    id: "alerts",
+    label: "Cảnh báo",
+    icon: "notifications-outline",
+    iconActive: "notifications",
+  },
+];
 
 const EMPTY_REGISTRY: SmartCityDeviceRegistry = {
   streetlight: null,
@@ -39,19 +65,52 @@ const EMPTY_REGISTRY: SmartCityDeviceRegistry = {
 };
 
 function MobileAppInner() {
+  const t = useAppTheme();
+  const styles = useMemo(() => createStyles(t), [t]);
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
+
+  const [reduceMotion, setReduceMotion] = useState(false);
   const [booting, setBooting] = useState(true);
   const [client, setClient] = useState<ThingsBoardClient | null>(null);
   const [user, setUser] = useState<TbUser | null>(null);
   const [host, setHost] = useState("");
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<TabKey>("monitor");
-  const [focusSection, setFocusSection] = useState<ControlSection | null>(null);
+  const [tab, setTab] = useState<TabKey>("all");
   const [registry, setRegistry] = useState<SmartCityDeviceRegistry>(EMPTY_REGISTRY);
   const [rawTelemetry, setRawTelemetry] = useState<Record<string, TbTelemetryMap>>({});
   const [activeAlarms, setActiveAlarms] = useState<TbAlarm[]>([]);
   const [transport, setTransport] = useState<LiveTransportMode>("disconnected");
   const [refreshing, setRefreshing] = useState(false);
+
+  // Respect system Reduce Motion preference
+  useEffect(() => {
+    let alive = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (alive) setReduceMotion(enabled);
+    });
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
+      setReduceMotion(enabled);
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+
+  // Android hardware Back button returns to main overview tab before exiting
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (client && user && tab !== "all") {
+        setTab("all");
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [client, user, tab]);
 
   const handleAuthExpired = useCallback(() => {
     setClient(null);
@@ -63,7 +122,6 @@ function MobileAppInner() {
     setExpiredNotice("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
   }, []);
 
-  // Restore saved session on app start
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -78,7 +136,7 @@ function MobileAppInner() {
           setHost(savedHost);
         }
       } catch {
-        // Invalid or expired session — show login screen
+        // Show login screen
       } finally {
         if (alive) setBooting(false);
       }
@@ -97,7 +155,7 @@ function MobileAppInner() {
       });
       setActiveAlarms(page.data);
     } catch {
-      // Keep last known alarms during transient errors
+      // Keep last known alarms
     }
   }, [client]);
 
@@ -128,13 +186,12 @@ function MobileAppInner() {
         }),
       ]);
     } catch {
-      // Ignore transient network error
+      // Ignore transient error
     } finally {
       setRefreshing(false);
     }
   }, [client, refreshAlarms]);
 
-  // Initial load after login
   useEffect(() => {
     if (client && user) {
       void refreshAll();
@@ -155,7 +212,6 @@ function MobileAppInner() {
     ]
   );
 
-  // Live telemetry subscription + alarm polling
   useEffect(() => {
     if (!client || coreDeviceIds.length === 0) {
       setTransport("disconnected");
@@ -210,7 +266,7 @@ function MobileAppInner() {
   }, [rawTelemetry, registry.environment?.id.id]);
 
   const confirmLogout = () => {
-    Alert.alert("Đăng xuất", "Bạn muốn đăng xuất khỏi tài khoản ThingsBoard?", [
+    Alert.alert("Đăng xuất", "Bạn muốn đăng xuất khỏi SmartCity HVKTMM?", [
       { text: "Hủy", style: "cancel" },
       {
         text: "Đăng xuất",
@@ -225,7 +281,7 @@ function MobileAppInner() {
             setActiveAlarms([]);
             setTransport("disconnected");
             setExpiredNotice(null);
-            setTab("monitor");
+            setTab("all");
           })();
         },
       },
@@ -235,178 +291,292 @@ function MobileAppInner() {
   if (booting) {
     return (
       <SafeAreaView style={styles.bootRoot}>
-        <StatusBar style="light" />
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-        <Text style={styles.bootText}>Đang khởi động SmartCity Field...</Text>
+        <StatusBar style={t.isDark ? "light" : "dark"} />
+        <ActivityIndicator
+          size="large"
+          animating={!reduceMotion}
+          color={t.isDark ? t.colors.inversePrimary : t.colors.primary}
+        />
+        <Text style={styles.bootText}>Đang khởi động SmartCity HVKTMM...</Text>
       </SafeAreaView>
     );
   }
 
   if (!client || !user) {
     return (
-      <SafeAreaView style={styles.loginSafe} edges={["top", "bottom"]}>
-        <StatusBar style="light" />
+      <SafeAreaView style={styles.safeLight} edges={["top", "bottom", "left", "right"]}>
+        <StatusBar style={t.isDark ? "light" : "dark"} />
         <LoginScreen
           expiredNotice={expiredNotice}
+          reduceMotion={reduceMotion}
           onAuthExpired={handleAuthExpired}
           onSuccess={(tbClient, loggedInUser, savedHost) => {
             setExpiredNotice(null);
             setClient(tbClient);
             setUser(loggedInUser);
             setHost(savedHost);
-            setTab("monitor");
+            setTab("all");
           }}
         />
       </SafeAreaView>
     );
   }
 
-  const transportColor =
+  const isDemo = host.includes("demo.smartcity.local");
+  const badgeLabel =
     transport === "websocket"
-      ? "#10B981"
+      ? "Trực tuyến"
       : transport === "polling"
-      ? "#F59E0B"
-      : "#EF4444";
+      ? isDemo
+        ? "Demo"
+        : "REST 2s"
+      : "Chờ kết nối";
+  const badgeTone =
+    transport === "websocket"
+      ? "success"
+      : transport === "polling"
+      ? isDemo
+        ? "violet"
+        : "warning"
+      : "neutral";
+
+  const alarmCount = activeAlarms.length;
 
   return (
-    <SafeAreaView style={styles.appSafe} edges={["top", "bottom"]}>
-      <StatusBar style="light" />
+    <View style={[styles.root, { paddingTop: insets.top }]}>
+      <StatusBar style={t.isDark ? "light" : "dark"} />
 
-      {/* Top Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <View style={styles.headerTitleRow}>
-            <View style={[styles.statusDot, { backgroundColor: transportColor }]} />
-            <Text style={styles.headerTitle}>SmartCity Field</Text>
+      {/* Sticky Header */}
+      <View
+        style={[
+          styles.header,
+          {
+            paddingLeft: Math.max(16, insets.left),
+            paddingRight: Math.max(16, insets.right),
+          },
+        ]}
+      >
+        <View style={styles.headerTopRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headerRole}>Kỹ thuật viên hiện trường</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              SmartCity HVKTMM
+            </Text>
           </View>
-          <Text style={styles.headerSub} numberOfLines={1}>
-            {user.email} · {host.replace(/^https?:\/\//, "")}
-          </Text>
-        </View>
 
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => void refreshAll()}
-            hitSlop={8}
-            style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
-          >
-            {refreshing ? (
-              <ActivityIndicator size="small" color={theme.colors.white} />
-            ) : (
-              <Ionicons name="refresh" size={20} color={theme.colors.white} />
-            )}
-          </Pressable>
-          <Pressable
-            onPress={confirmLogout}
-            hitSlop={8}
-            style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
-          >
-            <Ionicons name="log-out-outline" size={20} color="#FCA5A5" />
-          </Pressable>
+          <View style={styles.headerRight}>
+            <StatusBadge label={badgeLabel} tone={badgeTone} dot compact />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Làm mới dữ liệu"
+              accessibilityState={{ busy: refreshing, disabled: refreshing }}
+              disabled={refreshing}
+              onPress={() => {
+                triggerImpactHaptic(false);
+                void refreshAll();
+              }}
+              android_ripple={{ color: t.colors.ripple }}
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+            >
+              {refreshing && !reduceMotion ? (
+                <ActivityIndicator
+                  size="small"
+                  color={t.isDark ? t.colors.inversePrimary : t.colors.primary}
+                />
+              ) : (
+                <Ionicons
+                  name="refresh"
+                  size={19}
+                  color={refreshing ? t.colors.muted : t.colors.text}
+                />
+              )}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đăng xuất"
+              onPress={() => {
+                triggerImpactHaptic(false);
+                confirmLogout();
+              }}
+              android_ripple={{ color: t.colors.ripple }}
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+            >
+              <Ionicons name="log-out-outline" size={19} color={t.colors.textSecondary} />
+            </Pressable>
+          </View>
         </View>
       </View>
 
-      {/* Main Content */}
-      <View style={styles.body}>
-        {tab === "monitor" && (
-          <MonitorScreen
-            registry={registry}
-            streetlight={streetlight}
-            parking={parking}
-            environment={environment}
-            activeAlarmCount={activeAlarms.length}
-            transport={transport}
-            refreshing={refreshing}
-            onRefresh={() => void refreshAll()}
-            onOpenControl={(section) => {
-              setFocusSection(section);
-              setTab("control");
-            }}
-            onOpenAlerts={() => setTab("alerts")}
-          />
-        )}
-
-        {tab === "control" && (
-          <ControlScreen
-            client={client}
-            registry={registry}
-            streetlight={streetlight}
-            parking={parking}
-            environment={environment}
-            focusSection={focusSection}
-            onFocusHandled={() => setFocusSection(null)}
-          />
-        )}
-
-        {tab === "alerts" && (
-          <AlertsScreen
-            client={client}
-            activeAlarms={activeAlarms}
-            onAlarmsChanged={refreshAlarms}
-          />
-        )}
-      </View>
-
-      {/* Bottom Tab Bar */}
-      <View style={styles.tabBar}>
-        <Pressable style={styles.tabItem} onPress={() => setTab("monitor")}>
-          <Ionicons
-            name={tab === "monitor" ? "pulse" : "pulse-outline"}
-            size={22}
-            color={tab === "monitor" ? theme.colors.primary : theme.colors.muted}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              tab === "monitor" && styles.tabLabelActive,
-            ]}
+      {/* Main Shell: Left Rail on Tablet / Vertical Stack on Phone */}
+      <View style={[styles.mainRow, { paddingBottom: isTablet ? insets.bottom : 0 }]}>
+        {isTablet && (
+          <View
+            accessibilityRole="tablist"
+            accessibilityLabel="Điều hướng chính"
+            style={[styles.rail, { paddingLeft: Math.max(8, insets.left) }]}
           >
-            Giám sát
-          </Text>
-        </Pressable>
+            {NAV_DESTINATIONS.map((dest) => {
+              const active = tab === dest.id;
+              const badge = dest.id === "alerts" ? alarmCount : 0;
+              return (
+                <Pressable
+                  key={dest.id}
+                  accessibilityRole="tab"
+                  accessibilityLabel={badge > 0 ? `${dest.label}, ${badge} cảnh báo` : dest.label}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    if (!active) triggerSelectionHaptic();
+                    setTab(dest.id);
+                  }}
+                  android_ripple={{
+                    color: active ? t.colors.rippleOnPrimary : t.colors.ripple,
+                  }}
+                  style={({ pressed }) => [
+                    styles.railItem,
+                    active && styles.railItemActive,
+                    pressed && styles.iconBtnPressed,
+                  ]}
+                >
+                  <View style={styles.navIconWrap}>
+                    <Ionicons
+                      name={active ? dest.iconActive : dest.icon}
+                      size={22}
+                      color={
+                        active
+                          ? t.colors.white
+                          : t.colors.textSecondary
+                      }
+                    />
+                    {badge > 0 && (
+                      <View style={[styles.navBadge, active && styles.navBadgeActive]}>
+                        <Text
+                          maxFontSizeMultiplier={1.2}
+                          style={[styles.navBadgeText, active && styles.navBadgeTextActive]}
+                        >
+                          {badge > 99 ? "99+" : badge}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text
+                    maxFontSizeMultiplier={1.25}
+                    numberOfLines={1}
+                    style={[styles.railLabel, active && styles.railLabelActive]}
+                  >
+                    {dest.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
 
-        <Pressable style={styles.tabItem} onPress={() => setTab("control")}>
-          <Ionicons
-            name={tab === "control" ? "options" : "options-outline"}
-            size={22}
-            color={tab === "control" ? theme.colors.primary : theme.colors.muted}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              tab === "control" && styles.tabLabelActive,
-            ]}
-          >
-            Điều khiển
-          </Text>
-        </Pressable>
-
-        <Pressable style={styles.tabItem} onPress={() => setTab("alerts")}>
-          <View>
-            <Ionicons
-              name={tab === "alerts" ? "warning" : "warning-outline"}
-              size={22}
-              color={tab === "alerts" ? theme.colors.primary : theme.colors.muted}
+        <View
+          style={[
+            styles.body,
+            {
+              paddingLeft: isTablet ? 0 : insets.left,
+              paddingRight: insets.right,
+            },
+          ]}
+        >
+          {(tab === "all" || tab === "control") && (
+            <FieldDashboardScreen
+              client={client}
+              registry={registry}
+              streetlight={streetlight}
+              parking={parking}
+              environment={environment}
+              activeAlarms={activeAlarms}
+              transport={transport}
+              showAlertBanner={tab === "all"}
+              refreshing={refreshing}
+              reduceMotion={reduceMotion}
+              onRefresh={() => void refreshAll()}
+              onAlarmsChanged={refreshAlarms}
+              onOpenAlertsTab={() => setTab("alerts")}
+              userEmail={user.email}
             />
-            {activeAlarms.length > 0 && (
-              <View style={styles.tabBadge}>
-                <Text style={styles.tabBadgeText}>
-                  {activeAlarms.length > 9 ? "9+" : activeAlarms.length}
-                </Text>
-              </View>
-            )}
-          </View>
-          <Text
-            style={[
-              styles.tabLabel,
-              tab === "alerts" && styles.tabLabelActive,
-            ]}
-          >
-            Cảnh báo
-          </Text>
-        </Pressable>
+          )}
+
+          {tab === "alerts" && (
+            <AlertsScreen
+              client={client}
+              activeAlarms={activeAlarms}
+              reduceMotion={reduceMotion}
+              onAlarmsChanged={refreshAlarms}
+            />
+          )}
+        </View>
       </View>
-    </SafeAreaView>
+
+      {/* Bottom Tab Bar on Phones */}
+      {!isTablet && (
+        <View
+          accessibilityRole="tablist"
+          accessibilityLabel="Điều hướng chính"
+          style={[
+            styles.bottomBar,
+            {
+              paddingBottom: Math.max(insets.bottom, 8),
+              paddingLeft: Math.max(8, insets.left),
+              paddingRight: Math.max(8, insets.right),
+            },
+          ]}
+        >
+          {NAV_DESTINATIONS.map((dest) => {
+            const active = tab === dest.id;
+            const badge = dest.id === "alerts" ? alarmCount : 0;
+            return (
+              <Pressable
+                key={dest.id}
+                accessibilityRole="tab"
+                accessibilityLabel={badge > 0 ? `${dest.label}, ${badge} cảnh báo` : dest.label}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  if (!active) triggerSelectionHaptic();
+                  setTab(dest.id);
+                }}
+                android_ripple={{ color: t.colors.ripple }}
+                style={({ pressed }) => [
+                  styles.bottomTab,
+                  active && styles.bottomTabActive,
+                  pressed && styles.iconBtnPressed,
+                ]}
+              >
+                <View style={styles.navIconWrap}>
+                  <Ionicons
+                    name={active ? dest.iconActive : dest.icon}
+                    size={21}
+                    color={
+                      active
+                        ? t.isDark
+                          ? t.colors.inversePrimary
+                          : t.colors.primary
+                        : t.colors.muted
+                    }
+                  />
+                  {badge > 0 && (
+                    <View style={styles.navBadge}>
+                      <Text maxFontSizeMultiplier={1.2} style={styles.navBadgeText}>
+                        {badge > 99 ? "99+" : badge}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <Text
+                  maxFontSizeMultiplier={1.35}
+                  numberOfLines={1}
+                  style={[styles.bottomTabLabel, active && styles.bottomTabLabelActive]}
+                >
+                  {dest.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -418,120 +588,162 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
-  bootRoot: {
-    flex: 1,
-    backgroundColor: theme.colors.header,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-  },
-  bootText: {
-    color: "#CBD5E1",
-    fontSize: 14,
-  },
-  loginSafe: {
-    flex: 1,
-    backgroundColor: theme.colors.header,
-  },
-  appSafe: {
-    flex: 1,
-    backgroundColor: theme.colors.header,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: theme.colors.header,
-    gap: 12,
-  },
-  headerLeft: {
-    flex: 1,
-  },
-  headerTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  statusDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: theme.colors.white,
-    letterSpacing: -0.2,
-  },
-  headerSub: {
-    fontSize: 11.5,
-    color: "#94A3B8",
-    marginTop: 2,
-  },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: theme.colors.headerSubtle,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iconBtnPressed: {
-    opacity: 0.7,
-  },
-  body: {
-    flex: 1,
-    backgroundColor: theme.colors.canvas,
-  },
-  tabBar: {
-    flexDirection: "row",
-    backgroundColor: theme.colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 3,
-    paddingVertical: 2,
-  },
-  tabLabel: {
-    fontSize: 11.5,
-    fontWeight: "600",
-    color: theme.colors.muted,
-  },
-  tabLabelActive: {
-    color: theme.colors.primary,
-    fontWeight: "700",
-  },
-  tabBadge: {
-    position: "absolute",
-    top: -5,
-    right: -10,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: theme.colors.danger,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-    borderWidth: 1.5,
-    borderColor: theme.colors.surface,
-  },
-  tabBadgeText: {
-    color: theme.colors.white,
-    fontSize: 10,
-    fontWeight: "800",
-  },
-});
+function createStyles(t: AppTheme) {
+  return StyleSheet.create({
+    root: {
+      flex: 1,
+      backgroundColor: t.colors.surface,
+    },
+    safeLight: {
+      flex: 1,
+      backgroundColor: t.colors.canvas,
+    },
+    bootRoot: {
+      flex: 1,
+      backgroundColor: t.colors.canvas,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+    },
+    bootText: {
+      color: t.colors.textSecondary,
+      fontSize: 14,
+    },
+    header: {
+      backgroundColor: t.colors.surface,
+      borderBottomWidth: 1,
+      borderBottomColor: t.colors.border,
+      paddingTop: 10,
+      paddingBottom: 10,
+    },
+    headerTopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    headerRole: {
+      fontSize: 12,
+      color: t.colors.textSecondary,
+    },
+    headerTitle: {
+      fontSize: 20,
+      fontWeight: "600",
+      color: t.colors.text,
+      letterSpacing: -0.3,
+    },
+    headerRight: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    iconBtn: {
+      width: TOUCH_TARGET_MIN,
+      height: TOUCH_TARGET_MIN,
+      borderRadius: t.radius.md,
+      backgroundColor: t.colors.surfaceLow,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iconBtnPressed: {
+      opacity: 0.72,
+    },
+    mainRow: {
+      flex: 1,
+      flexDirection: "row",
+      backgroundColor: t.colors.canvas,
+    },
+    body: {
+      flex: 1,
+      backgroundColor: t.colors.canvas,
+    },
+    rail: {
+      width: 96,
+      paddingVertical: 14,
+      paddingRight: 8,
+      gap: 8,
+      backgroundColor: t.colors.surface,
+      borderRightWidth: 1,
+      borderRightColor: t.colors.border,
+    },
+    railItem: {
+      minHeight: 64,
+      borderRadius: t.radius.md,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 8,
+    },
+    railItemActive: {
+      backgroundColor: t.colors.primary,
+    },
+    railLabel: {
+      fontSize: 11.5,
+      fontWeight: "600",
+      color: t.colors.textSecondary,
+    },
+    railLabelActive: {
+      color: t.colors.white,
+    },
+    bottomBar: {
+      flexDirection: "row",
+      minHeight: 58,
+      paddingTop: 6,
+      backgroundColor: t.colors.surface,
+      borderTopWidth: 1,
+      borderTopColor: t.colors.border,
+      gap: 4,
+    },
+    bottomTab: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: t.radius.md,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 2,
+      paddingVertical: 4,
+    },
+    bottomTabActive: {
+      backgroundColor: t.colors.primarySoft,
+    },
+    bottomTabLabel: {
+      fontSize: 11.5,
+      fontWeight: "600",
+      color: t.colors.muted,
+    },
+    bottomTabLabelActive: {
+      color: t.isDark ? t.colors.inversePrimary : t.colors.primary,
+    },
+    navIconWrap: {
+      position: "relative",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    navBadge: {
+      position: "absolute",
+      top: -5,
+      right: -12,
+      minWidth: 17,
+      height: 17,
+      borderRadius: 9,
+      paddingHorizontal: 4,
+      backgroundColor: t.colors.danger,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    navBadgeActive: {
+      backgroundColor: t.colors.white,
+    },
+    navBadgeText: {
+      fontSize: 10,
+      fontWeight: "700",
+      color: t.colors.white,
+    },
+    navBadgeTextActive: {
+      color: t.colors.primary,
+    },
+  });
+}

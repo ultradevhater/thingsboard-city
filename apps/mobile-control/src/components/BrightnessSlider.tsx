@@ -5,9 +5,11 @@ import {
   StyleSheet,
   Text,
   View,
+  type AccessibilityActionEvent,
   type LayoutChangeEvent,
 } from "react-native";
-import { theme } from "../theme";
+import { useAppTheme, TOUCH_TARGET_MIN, type AppTheme } from "../theme";
+import { triggerSelectionHaptic } from "../lib/haptics";
 
 interface BrightnessSliderProps {
   value: number;
@@ -29,6 +31,9 @@ export function BrightnessSlider({
   onValueChange,
   onSlidingComplete,
 }: BrightnessSliderProps) {
+  const t = useAppTheme();
+  const styles = useMemo(() => createStyles(t), [t]);
+
   const [trackWidth, setTrackWidth] = useState(0);
   const trackWidthRef = useRef(0);
   const latestValRef = useRef(value);
@@ -80,6 +85,7 @@ export function BrightnessSlider({
 
   const stepBy = (delta: number) => {
     if (disabled) return;
+    triggerSelectionHaptic();
     const next = snap(value + delta);
     latestValRef.current = next;
     onValueChange(next);
@@ -88,12 +94,22 @@ export function BrightnessSlider({
 
   const selectPreset = (preset: number) => {
     if (disabled) return;
+    triggerSelectionHaptic();
     latestValRef.current = preset;
     onValueChange(preset);
     onSlidingComplete(preset);
   };
 
-  const thumbSize = 24;
+  const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
+    if (disabled) return;
+    if (event.nativeEvent.actionName === "increment") {
+      stepBy(10);
+    } else if (event.nativeEvent.actionName === "decrement") {
+      stepBy(-10);
+    }
+  };
+
+  const thumbSize = 22;
   const clampedValue = Math.max(0, Math.min(100, value));
   const thumbLeft =
     trackWidth > 0 ? (clampedValue / 100) * Math.max(0, trackWidth - thumbSize) : 0;
@@ -101,20 +117,38 @@ export function BrightnessSlider({
   return (
     <View style={[styles.container, disabled && styles.disabled]}>
       <View style={styles.headerRow}>
-        <Text style={styles.label}>Độ sáng mục tiêu</Text>
+        <Text style={styles.label}>Độ sáng thủ công</Text>
         <Text style={styles.valueText}>{clampedValue}%</Text>
       </View>
 
       <View style={styles.sliderRow}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Giảm độ sáng 10%"
+          accessibilityState={{ disabled }}
           style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
+          android_ripple={{ color: t.colors.ripple }}
           onPress={() => stepBy(-10)}
           disabled={disabled}
         >
-          <Text style={styles.stepBtnText}>-10</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.stepBtnText}>
+            -10
+          </Text>
         </Pressable>
 
         <View
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Độ sáng thủ công"
+          accessibilityValue={{
+            min: 0,
+            max: 100,
+            now: clampedValue,
+            text: `${clampedValue}%`,
+          }}
+          accessibilityState={{ disabled }}
+          accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+          onAccessibilityAction={handleAccessibilityAction}
           style={styles.trackTouchArea}
           onLayout={handleLayout}
           {...panResponder.panHandlers}
@@ -131,11 +165,17 @@ export function BrightnessSlider({
         </View>
 
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Tăng độ sáng 10%"
+          accessibilityState={{ disabled }}
           style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed]}
+          android_ripple={{ color: t.colors.ripple }}
           onPress={() => stepBy(10)}
           disabled={disabled}
         >
-          <Text style={styles.stepBtnText}>+10</Text>
+          <Text maxFontSizeMultiplier={1.3} style={styles.stepBtnText}>
+            +10
+          </Text>
         </Pressable>
       </View>
 
@@ -145,7 +185,13 @@ export function BrightnessSlider({
           return (
             <Pressable
               key={preset}
+              accessibilityRole="button"
+              accessibilityLabel={`Đặt độ sáng ${preset}%`}
+              accessibilityState={{ disabled, selected: active }}
               onPress={() => selectPreset(preset)}
+              android_ripple={{
+                color: active ? t.colors.rippleOnPrimary : t.colors.ripple,
+              }}
               disabled={disabled}
               style={({ pressed }) => [
                 styles.presetBtn,
@@ -153,7 +199,10 @@ export function BrightnessSlider({
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={[styles.presetText, active && styles.presetTextActive]}>
+              <Text
+                maxFontSizeMultiplier={1.3}
+                style={[styles.presetText, active && styles.presetTextActive]}
+              >
                 {preset}%
               </Text>
             </Pressable>
@@ -164,105 +213,108 @@ export function BrightnessSlider({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    gap: 10,
-  },
-  disabled: {
-    opacity: 0.6,
-  },
-  headerRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: theme.colors.textSecondary,
-  },
-  valueText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: theme.colors.amber,
-  },
-  sliderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  stepBtn: {
-    width: 44,
-    height: 36,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  stepBtnText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: theme.colors.textSecondary,
-  },
-  trackTouchArea: {
-    flex: 1,
-    height: 40,
-    justifyContent: "center",
-  },
-  trackBg: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#E2E8F0",
-    overflow: "hidden",
-  },
-  trackFill: {
-    height: "100%",
-    backgroundColor: theme.colors.amber,
-    borderRadius: 5,
-  },
-  thumb: {
-    position: "absolute",
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: theme.colors.white,
-    borderWidth: 3,
-    borderColor: theme.colors.amber,
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  presetRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  presetBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    alignItems: "center",
-  },
-  presetBtnActive: {
-    backgroundColor: theme.colors.amberSoft,
-    borderColor: theme.colors.amber,
-  },
-  presetText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: theme.colors.textSecondary,
-  },
-  presetTextActive: {
-    color: "#B45309",
-    fontWeight: "700",
-  },
-  pressed: {
-    opacity: 0.75,
-  },
-});
+function createStyles(t: AppTheme) {
+  return StyleSheet.create({
+    container: {
+      gap: 8,
+    },
+    disabled: {
+      opacity: 0.6,
+    },
+    headerRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    label: {
+      fontSize: 12.5,
+      fontWeight: "600",
+      color: t.colors.text,
+    },
+    valueText: {
+      fontSize: 14,
+      fontWeight: "700",
+      color: t.isDark ? t.colors.inversePrimary : t.colors.primary,
+    },
+    sliderRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    stepBtn: {
+      minWidth: TOUCH_TARGET_MIN,
+      minHeight: TOUCH_TARGET_MIN,
+      borderRadius: t.radius.sm,
+      backgroundColor: t.colors.surfaceLow,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    stepBtnText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: t.colors.text,
+    },
+    trackTouchArea: {
+      flex: 1,
+      height: TOUCH_TARGET_MIN,
+      justifyContent: "center",
+    },
+    trackBg: {
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: t.colors.surfaceHigh,
+      overflow: "hidden",
+    },
+    trackFill: {
+      height: "100%",
+      backgroundColor: t.isDark ? t.colors.inversePrimary : t.colors.primary,
+      borderRadius: 4,
+    },
+    thumb: {
+      position: "absolute",
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: t.colors.white,
+      borderWidth: 2.5,
+      borderColor: t.isDark ? t.colors.inversePrimary : t.colors.primary,
+      shadowColor: t.colors.shadow,
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.16,
+      shadowRadius: 2,
+      elevation: 2,
+    },
+    presetRow: {
+      flexDirection: "row",
+      gap: 6,
+    },
+    presetBtn: {
+      flex: 1,
+      minHeight: TOUCH_TARGET_MIN,
+      paddingVertical: 8,
+      borderRadius: t.radius.sm,
+      backgroundColor: t.colors.surfaceLow,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    presetBtnActive: {
+      backgroundColor: t.colors.primary,
+      borderColor: t.colors.primary,
+    },
+    presetText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: t.colors.textSecondary,
+    },
+    presetTextActive: {
+      color: t.colors.white,
+    },
+    pressed: {
+      opacity: 0.78,
+    },
+  });
+}

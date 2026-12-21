@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T12:45:00Z",
+  "title": "Design System: SmartCity HVKTMM",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Deep Berry",
+        "canonical": "#780037",
+        "tonalRamp": ["#2D0014", "#4A0022", "#62002D", "#780037", "#9D174D", "#C23B6E", "#E68AA9", "#FDE7EF"]
+      },
+      "alabaster": {
+        "role": "neutral",
+        "displayName": "Alabaster Field",
+        "canonical": "#F7F9FF",
+        "tonalRamp": ["#181C20", "#313539", "#4D5258", "#74777C", "#A8ABB1", "#C3C7CC", "#E5E8EE", "#F7F9FF"]
+      },
+      "obsidian-surface": {
+        "role": "neutral",
+        "displayName": "Obsidian Surface",
+        "canonical": "#181C20",
+        "tonalRamp": ["#0B0F12", "#181C20", "#262A2E", "#313539", "#43474C", "#74777C", "#A8ABB1", "#EEF1F6"]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Pewter",
+        "canonical": "#5C6066",
+        "tonalRamp": ["#181C20", "#2C3035", "#43474C", "#5C6066", "#74777C", "#9BA0A6", "#C3C7CC", "#F1F4F9"]
+      },
+      "success": {
+        "role": "semantic",
+        "displayName": "Operational Emerald",
+        "canonical": "#15803D",
+        "tonalRamp": ["#0A2E18", "#14532D", "#166534", "#15803D", "#22A152", "#52C47A", "#9CE2B5", "#DCFCE7"]
+      },
+      "warning": {
+        "role": "semantic",
+        "displayName": "Caution Amber",
+        "canonical": "#B45309",
+        "tonalRamp": ["#3B1B05", "#78350F", "#92400E", "#B45309", "#D97706", "#F59E0B", "#FCD34D", "#FEF3C7"]
+      },
+      "danger": {
+        "role": "semantic",
+        "displayName": "Critical Crimson",
+        "canonical": "#BA1A1A",
+        "tonalRamp": ["#410002", "#690005", "#93000A", "#BA1A1A", "#DE3730", "#F06E67", "#FFB4AB", "#FFDAD6"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Top-level Web Admin page titles (desktop)." },
+      "display-sm": { "displayName": "Display Small", "purpose": "Top-level Web Admin page titles (mobile)." },
+      "headline": { "displayName": "Headline", "purpose": "Desktop console title and mobile header." },
+      "title": { "displayName": "Title", "purpose": "Subsystem card headers, modals, and dock headings." },
+      "body": { "displayName": "Body", "purpose": "Form fields, descriptions, and alert text." },
+      "label": { "displayName": "Label", "purpose": "Buttons, navigation tabs, status badges, and metric labels." },
+      "mono": { "displayName": "Mono Telemetry", "purpose": "Device IDs, table timestamps, and coordinates." },
+      "caption": { "displayName": "Caption", "purpose": "Compact telemetry micro-labels, RPC latency badges, and log timestamps." }
+    },
+    "shadows": [
+      { "name": "map-pin", "value": "0 2px 6px rgba(24, 28, 32, 0.14)", "purpose": "Floating Leaflet map pin capsules over tile layer." },
+      { "name": "map-popup", "value": "0 8px 24px -6px rgba(24, 28, 32, 0.14)", "purpose": "Leaflet device detail popups." }
+    ],
+    "motion": [
+      { "name": "duration-state", "value": "100ms", "purpose": "Snappy tab, button, and badge color state changes." },
+      { "name": "reduced-motion", "value": "prefers-reduced-motion: reduce", "purpose": "Stops continuous spinner rotation and smooth scrolling." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary RPC command and form submit action.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">Lưu &amp; Đồng bộ xuống ESP32</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:#780037; color:#FFFFFF; font-family:'Plus Jakarta Sans',system-ui,sans-serif; font-size:12px; font-weight:600; letter-spacing:0.02em; padding:10px 16px; border:none; border-radius:8px; cursor:pointer; transition:background 100ms; } .ds-btn-primary:hover { background:#9D174D; } .ds-btn-primary:focus-visible { outline:2px solid #780037; outline-offset:2px; } .ds-btn-primary:active { opacity:0.9; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral alternative RPC action on light sheets.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">Chế độ Tự động</button>",
+      "css": ".ds-btn-secondary { display:inline-flex; align-items:center; justify-content:center; background:#F1F4F9; color:#181C20; font-family:'Plus Jakarta Sans',system-ui,sans-serif; font-size:12px; font-weight:600; padding:10px 16px; border:1px solid #C3C7CC; border-radius:8px; cursor:pointer; transition:background 100ms; } .ds-btn-secondary:hover { background:#EBEEF3; } .ds-btn-secondary:focus-visible { outline:2px solid #780037; outline-offset:2px; } .ds-btn-secondary:active { opacity:0.85; }"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "status-badge-success",
+      "description": "Semantic operational, warning, and critical badges with leading indicator dots.",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-badge ds-badge-ok\"><span class=\"ds-dot ds-dot-ok\"></span>Trực tuyến</span><span class=\"ds-badge ds-badge-warn\"><span class=\"ds-dot ds-dot-warn\"></span>Polling 2s</span><span class=\"ds-badge ds-badge-err\"><span class=\"ds-dot ds-dot-err\"></span>Báo động</span></div>",
+      "css": ".ds-badge-row { display:flex; gap:8px; flex-wrap:wrap; font-family:'Plus Jakarta Sans',system-ui,sans-serif; } .ds-badge { display:inline-flex; align-items:center; gap:6px; border-radius:4px; padding:2px 8px; font-size:12px; font-weight:500; letter-spacing:0.02em; } .ds-dot { width:6px; height:6px; border-radius:9999px; } .ds-badge-ok { background:#DCFCE7; color:#14532D; } .ds-dot-ok { background:#15803D; } .ds-badge-warn { background:#FEF3C7; color:#78350F; } .ds-dot-warn { background:#B45309; } .ds-badge-err { background:#FFDAD6; color:#93000A; } .ds-dot-err { background:#BA1A1A; }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "nav",
+      "description": "Compact tab switcher for mode selection, chart ranges, and log filtering.",
+      "html": "<div role=\"tablist\" class=\"ds-seg\"><button role=\"tab\" aria-selected=\"true\" class=\"ds-seg-btn ds-seg-active\">Tự động</button><button role=\"tab\" aria-selected=\"false\" class=\"ds-seg-btn\">Thủ công</button></div>",
+      "css": ".ds-seg { display:inline-flex; align-items:center; gap:4px; padding:4px; border-radius:8px; border:1px solid #C3C7CC; background:#F1F4F9; font-family:'Plus Jakarta Sans',system-ui,sans-serif; } .ds-seg-btn { border:none; border-radius:4px; padding:6px 12px; font-size:12px; font-weight:500; background:transparent; color:#43474C; cursor:pointer; } .ds-seg-btn:hover { color:#181C20; } .ds-seg-btn:focus-visible { outline:2px solid #780037; outline-offset:1px; } .ds-seg-active { background:#780037; color:#FFFFFF; }"
+    },
+    {
+      "name": "Subsystem Surface Card",
+      "kind": "card",
+      "refersTo": "surface-card",
+      "description": "Primary white card containing a nested inset telemetry well.",
+      "html": "<article class=\"ds-card\"><header class=\"ds-card-head\"><div><h3 class=\"ds-card-title\">Đèn đường</h3><span class=\"ds-card-sub\">Khu A · Đường chính</span></div><span class=\"ds-card-pill\">Bật 100%</span></header><div class=\"ds-well\"><div><span class=\"ds-k\">Ánh sáng</span><span class=\"ds-v\">600 lux</span></div><div><span class=\"ds-k\">Chế độ</span><span class=\"ds-v\">Tự động</span></div></div></article>",
+      "css": ".ds-card { background:#FFFFFF; border:1px solid #C3C7CC; border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:12px; font-family:'Plus Jakarta Sans',system-ui,sans-serif; max-width:300px; } .ds-card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; } .ds-card-title { margin:0; font-size:16px; font-weight:600; color:#181C20; } .ds-card-sub { font-size:12px; color:#5C6066; } .ds-card-pill { background:#FEF3C7; color:#78350F; font-size:11px; font-weight:600; padding:2px 8px; border-radius:4px; } .ds-well { display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#F1F4F9; border:1px solid #C3C7CC; border-radius:8px; padding:12px; } .ds-k { display:block; font-size:11px; color:#43474C; } .ds-v { font-size:15px; font-weight:600; color:#181C20; font-variant-numeric:tabular-nums; }"
+    },
+    {
+      "name": "Obsidian RPC Log Card",
+      "kind": "custom",
+      "refersTo": "obsidian-dock",
+      "description": "Signature dark-contrast log card used in the Desktop activity dock.",
+      "html": "<div class=\"ds-obs-shell\"><div class=\"ds-obs-card\"><div class=\"ds-obs-top\"><span class=\"ds-obs-time\"><span class=\"ds-obs-dot\"></span>19:42:08.112</span><span class=\"ds-obs-lat\">142 ms</span></div><div class=\"ds-obs-title\">Smart-Streetlight-01 · setLight</div><div class=\"ds-obs-res\">{\"ok\":true,\"brightness\":100}</div></div></div>",
+      "css": ".ds-obs-shell { background:#181C20; padding:16px; border-radius:12px; max-width:340px; } .ds-obs-card { background:#262A2E; border:1px solid #43474C; border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:4px; } .ds-obs-top { display:flex; justify-content:space-between; font-family:'JetBrains Mono',monospace; font-size:11px; color:#A8ABB1; font-variant-numeric:tabular-nums; } .ds-obs-time { display:inline-flex; align-items:center; gap:6px; } .ds-obs-dot { width:6px; height:6px; border-radius:9999px; background:#15803D; } .ds-obs-title { font-family:'Plus Jakarta Sans',system-ui,sans-serif; font-size:12px; font-weight:500; color:#EEF1F6; } .ds-obs-res { font-family:'JetBrains Mono',monospace; font-size:11px; color:#A8ABB1; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Municipal Telemetry Sheet",
+    "overview": "SmartCity HVKTMM is a unified municipal operations suite spanning an Admin Website (apps/web-admin), a Desktop Command Center (apps/desktop-control), and a Mobile Field Controller (apps/mobile-control). Its visual language treats live IoT telemetry like a crisp, high-legibility engineering dossier: cool alabaster reading fields, pure white hairline-framed control cards, deep berry primary actions, and high-contrast obsidian inspector docks dedicated to live logs, rapid RPC overrides, and active alarms.\n\nThe system rejects neon dashboard clichés, decorative glassmorphism, and saturated gradient backgrounds. Contrast does the hierarchy work: operators scan calm alabaster sheets for sensor readings (lux, °C, AQI, cm, %), spot semantic status pills instantaneously, and drop into the obsidian panel only when issuing active overrides or reviewing latency-timed RPC transcripts.",
+    "keyCharacteristics": [
+      "Alabaster canvas (#F7F9FF) paired with pure white surface cards (#FFFFFF) and cool metric wells (#F1F4F9).",
+      "Singular Deep Berry (#780037) primary accent reserved strictly for active navigation, primary RPC actions, sliders, and focus rings.",
+      "High-contrast Obsidian (#181C20) inspector panels, brand headers, and activity docks providing deliberate visual separation between monitoring and active logging.",
+      "Strictly bilingual Vietnamese UI copy paired with standard IoT telemetry abbreviations (AUTO/MANUAL, FSM, AQI, lux, RPC, ms).",
+      "Full AA contrast compliance across light, obsidian, and automatic mobile dark themes (#5C6066 muted ink instead of sub-AA grays)."
+    ],
+    "rules": [
+      {
+        "name": "The AA Muted Ink Rule",
+        "body": "Small descriptive text on light surfaces must use Muted Pewter (#5C6066) or darker; reserve #74777C exclusively for non-text outlines, borders, and decorative icons.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mobile Dark Parity Rule",
+        "body": "Mobile automatically switches to Stitch dark tokens (#101418 canvas, #1C2024 card, #262A2E well, #43474C border, #EEF1F6 text, #9D174D primary) via useAppTheme() matching the OS colorScheme.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Telemetry Rule",
+        "body": "Every numeric sensor reading, badge count, clock timestamp, coordinate, and latency readout uses font-variant-numeric: tabular-nums so live 2-second refreshes never jitter layout columns.",
+        "section": "typography"
+      },
+      {
+        "name": "The Dynamic Type Safety Rule",
+        "body": "On mobile, input wrappers and buttons use minHeight rather than fixed height, and compact pill/tab labels cap maxFontSizeMultiplier at 1.25–1.35 so large system font scales remain legible without clipping.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep all raw hex color values centralized in index.css @theme, apps/web-admin/src/lib/tokens.ts, and apps/mobile-control/src/theme.ts.",
+      "Do use 1px solid #C3C7CC (light) or 1px solid #43474C (dark/obsidian) hairline borders with full perimeter strokes for cards and log items.",
+      "Do pair every form <input> with a matching <label htmlFor> (web) or accessibilityLabel (mobile), and every icon-only button with an explicit aria-label / accessibilityLabel.",
+      "Do apply tabular-nums to all live telemetry metrics, latency badges, coordinates, and timestamps.",
+      "Do maintain 44×44 touch targets on mobile and mobile-breakpoint web header controls, and respect prefers-reduced-motion / AccessibilityInfo.isReduceMotionEnabled()."
+    ],
+    "donts": [
+      "Don't place a thick one-sided accent bar (border-l-2 / borderLeftWidth: 3) down one side of a rounded card; encode status with a full hairline border, tinted fill, or leading status dot/badge.",
+      "Don't use #74777C for small body or caption text on #FFFFFF or #F1F4F9; use #5C6066 so contrast stays above WCAG AA (≥ 4.5:1).",
+      "Don't introduce neon gradients, drop-shadow-heavy card stacks, or unprompted extra accent hues alongside Deep Berry (#780037).",
+      "Don't lock mobile orientation to portrait-only or hardcode fixed pixel heights on text inputs and buttons that clip under larger font scales.",
+      "Don't tear down and recreate Leaflet markers on every telemetry tick; update marker position, icon, and popup content in place so open popups persist."
+    ]
+  }
+}

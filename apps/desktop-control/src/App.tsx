@@ -90,8 +90,8 @@ export function App() {
 
   if (booting) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0b1120] text-sm text-slate-400">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-sky-400" />
+      <div className="flex min-h-screen items-center justify-center bg-light-surface text-sm text-light-on-surface-variant">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-light-primary" />
         Đang khởi động Trung tâm Điều khiển...
       </div>
     );

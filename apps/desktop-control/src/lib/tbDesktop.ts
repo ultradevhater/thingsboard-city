@@ -180,11 +180,11 @@ export async function exportCsvFile(
 }
 
 export const SEVERITY_DARK: Record<TbAlarmSeverity, { label: string; cls: string }> = {
-  CRITICAL: { label: "Nghiêm trọng", cls: "border-rose-500/40 bg-rose-500/15 text-rose-300" },
-  MAJOR: { label: "Mức cao", cls: "border-orange-500/40 bg-orange-500/15 text-orange-300" },
-  WARNING: { label: "Cảnh báo", cls: "border-amber-500/40 bg-amber-500/15 text-amber-300" },
-  MINOR: { label: "Mức nhẹ", cls: "border-sky-500/40 bg-sky-500/15 text-sky-300" },
-  INDETERMINATE: { label: "Chưa rõ", cls: "border-slate-600 bg-slate-800 text-slate-300" },
+  CRITICAL: { label: "Nghiêm trọng", cls: "border-light-error/40 bg-light-error-container text-light-on-error-container" },
+  MAJOR: { label: "Mức cao", cls: "border-warning/40 bg-warning-container text-on-warning-container" },
+  WARNING: { label: "Cảnh báo", cls: "border-warning/40 bg-warning-container text-on-warning-container" },
+  MINOR: { label: "Mức nhẹ", cls: "border-dark-outline-variant bg-dark-surface-container-highest text-light-inverse-on-surface" },
+  INDETERMINATE: { label: "Chưa rõ", cls: "border-dark-outline-variant bg-dark-surface-container-highest text-dark-on-surface-variant" },
 };
 
 export const ALARM_STATUS_VI: Record<TbAlarmStatus, string> = {

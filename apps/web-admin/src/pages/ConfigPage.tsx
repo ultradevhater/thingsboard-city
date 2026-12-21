@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Car, CheckCircle2, Lightbulb, Loader2, Save, Thermometer } from "lucide-react";
+import { Car, Lightbulb, Loader2, Save, Thermometer } from "lucide-react";
 import {
   SMART_CITY_DEVICES,
   toNumber,
@@ -7,8 +7,12 @@ import {
   type ParkingConfig,
   type StreetlightConfig,
 } from "@smartcity/tb-client";
+import { NoticeBanner, SurfaceCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useSmartCityData } from "../hooks/useSmartCityData";
+
+const INPUT_CLS =
+  "tabular-nums w-full rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3 py-2 font-mono text-sm text-light-on-surface outline-none transition focus:border-light-primary focus:bg-white focus:ring-2 focus:ring-light-primary/20";
 
 export function ConfigPage() {
   const { client } = useAuth();
@@ -108,114 +112,98 @@ export function ConfigPage() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs leading-relaxed text-sky-900">
-        Mọi thay đổi được ghi trực tiếp vào <strong>Shared Attributes</strong> trên ThingsBoard
-        Cloud và đẩy tức thì xuống firmware ESP32 Wokwi qua topic{" "}
-        <code className="font-mono font-semibold">v1/gateway/attributes</code>.
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
+          Cấu hình ngưỡng
+        </h1>
+        <p className="mt-1 text-sm text-light-on-surface-variant">
+          Chỉnh sửa Shared Attributes và đồng bộ trực tiếp xuống firmware ESP32 qua{" "}
+          <code className="font-mono text-xs font-medium text-light-primary">v1/gateway/attributes</code>
+        </p>
       </div>
 
       {notice && (
-        <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm ${
-            notice.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            {notice.type === "ok" && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-            {notice.text}
-          </span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-xs font-semibold underline"
-          >
-            Đóng
-          </button>
-        </div>
+        <NoticeBanner tone={notice.type} onClose={() => setNotice(null)}>
+          {notice.text}
+        </NoticeBanner>
       )}
 
       {loading && (
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <Loader2 className="h-4 w-4 animate-spin" />
+        <div className="flex items-center gap-2 text-xs text-light-on-surface-variant">
+          <Loader2 className="h-4 w-4 animate-spin text-light-primary" />
           Đang tải Shared Attributes hiện tại...
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* Streetlight Config */}
-        <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-              <Lightbulb className="h-5 w-5" />
+        {/* Streetlight */}
+        <SurfaceCard className="flex flex-col p-5">
+          <div className="mb-4 flex items-center gap-3 border-b border-light-outline-variant pb-4">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-warning-container text-on-warning-container">
+              <Lightbulb className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Đèn đường thông minh</h2>
-              <p className="font-mono text-[11px] text-slate-500">Smart-Streetlight-01</p>
+              <h2 className="text-base font-semibold text-light-on-surface">Đèn đường thông minh</h2>
+              <p className="font-mono text-[11px] text-light-on-surface-variant">Smart-Streetlight-01</p>
             </div>
           </div>
 
           <div className="flex-1 space-y-3.5">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-lux-threshold" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Ngưỡng trời tối (lux)
               </label>
               <input
+                id="cfg-lux-threshold"
                 type="number"
                 min={0}
                 max={10000}
                 value={lightCfg.luxThreshold}
-                onChange={(e) =>
-                  setLightCfg((p) => ({ ...p, luxThreshold: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setLightCfg((p) => ({ ...p, luxThreshold: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-idle-brightness" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Độ sáng chờ ban đêm (%)
               </label>
               <input
+                id="cfg-idle-brightness"
                 type="number"
                 min={0}
                 max={100}
                 value={lightCfg.idleBrightness}
-                onChange={(e) =>
-                  setLightCfg((p) => ({ ...p, idleBrightness: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setLightCfg((p) => ({ ...p, idleBrightness: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-active-brightness" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Độ sáng khi có chuyển động (%)
               </label>
               <input
+                id="cfg-active-brightness"
                 type="number"
                 min={0}
                 max={100}
                 value={lightCfg.activeBrightness}
-                onChange={(e) =>
-                  setLightCfg((p) => ({ ...p, activeBrightness: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setLightCfg((p) => ({ ...p, activeBrightness: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-motion-hold" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Thời gian giữ sáng (giây)
               </label>
               <input
+                id="cfg-motion-hold"
                 type="number"
                 min={1}
                 max={300}
                 value={lightCfg.motionHoldSec}
-                onChange={(e) =>
-                  setLightCfg((p) => ({ ...p, motionHoldSec: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setLightCfg((p) => ({ ...p, motionHoldSec: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
             </div>
           </div>
@@ -231,63 +219,57 @@ export function ConfigPage() {
                 motionHoldSec: Math.min(300, Math.max(1, lightCfg.motionHoldSec)),
               })
             }
-            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-xs font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50"
           >
-            {saving === "light" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4" />
-            )}
+            {saving === "light" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Lưu & Đồng bộ xuống ESP32
           </button>
-        </div>
+        </SurfaceCard>
 
-        {/* Parking Config */}
-        <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
-              <Car className="h-5 w-5" />
+        {/* Parking */}
+        <SurfaceCard className="flex flex-col p-5">
+          <div className="mb-4 flex items-center gap-3 border-b border-light-outline-variant pb-4">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-light-surface-container-low text-light-on-surface border border-light-outline-variant">
+              <Car className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Bãi đỗ xe Cổng 1</h2>
-              <p className="font-mono text-[11px] text-slate-500">Smart-Parking-01</p>
+              <h2 className="text-base font-semibold text-light-on-surface">Bãi đỗ xe Cổng 1</h2>
+              <p className="font-mono text-[11px] text-light-on-surface-variant">Smart-Parking-01</p>
             </div>
           </div>
 
           <div className="flex-1 space-y-3.5">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-occupied-dist" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Ngưỡng phát hiện xe (cm)
               </label>
               <input
+                id="cfg-occupied-dist"
                 type="number"
                 min={2}
                 max={200}
                 value={parkCfg.occupiedDistanceCm}
-                onChange={(e) =>
-                  setParkCfg((p) => ({ ...p, occupiedDistanceCm: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setParkCfg((p) => ({ ...p, occupiedDistanceCm: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-[11px] text-light-on-surface-variant">
                 Khoảng cách nhỏ hơn giá trị này được coi là ô đang có xe.
               </p>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-gate-autoclose" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Thời gian tự đóng rào chắn (giây)
               </label>
               <input
+                id="cfg-gate-autoclose"
                 type="number"
                 min={1}
                 max={120}
                 value={parkCfg.gateAutoCloseSec}
-                onChange={(e) =>
-                  setParkCfg((p) => ({ ...p, gateAutoCloseSec: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setParkCfg((p) => ({ ...p, gateAutoCloseSec: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-[11px] text-light-on-surface-variant">
                 Áp dụng khi hệ thống ở chế độ Tự động (AUTO).
               </p>
             </div>
@@ -302,74 +284,67 @@ export function ConfigPage() {
                 gateAutoCloseSec: Math.min(120, Math.max(1, parkCfg.gateAutoCloseSec)),
               })
             }
-            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-xs font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50"
           >
-            {saving === "parking" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4" />
-            )}
+            {saving === "parking" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Lưu & Đồng bộ xuống ESP32
           </button>
-        </div>
+        </SurfaceCard>
 
-        {/* Environment Config */}
-        <div className="flex flex-col rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
-              <Thermometer className="h-5 w-5" />
+        {/* Environment */}
+        <SurfaceCard className="flex flex-col p-5">
+          <div className="mb-4 flex items-center gap-3 border-b border-light-outline-variant pb-4">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-light-error-container text-light-on-error-container">
+              <Thermometer className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Trạm môi trường & An toàn</h2>
-              <p className="font-mono text-[11px] text-slate-500">Smart-Environment-01</p>
+              <h2 className="text-base font-semibold text-light-on-surface">Trạm môi trường</h2>
+              <p className="font-mono text-[11px] text-light-on-surface-variant">Smart-Environment-01</p>
             </div>
           </div>
 
           <div className="flex-1 space-y-3.5">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-temp-alarm" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Ngưỡng cảnh báo nhiệt độ (°C)
               </label>
               <input
+                id="cfg-temp-alarm"
                 type="number"
                 step="0.5"
                 min={-20}
                 max={80}
                 value={envCfg.tempAlarmThreshold}
-                onChange={(e) =>
-                  setEnvCfg((p) => ({ ...p, tempAlarmThreshold: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setEnvCfg((p) => ({ ...p, tempAlarmThreshold: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-aqi-alarm" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Ngưỡng cảnh báo khí gas / AQI
               </label>
               <input
+                id="cfg-aqi-alarm"
                 type="number"
                 min={50}
                 max={1000}
                 value={envCfg.aqiAlarmThreshold}
-                onChange={(e) =>
-                  setEnvCfg((p) => ({ ...p, aqiAlarmThreshold: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setEnvCfg((p) => ({ ...p, aqiAlarmThreshold: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label htmlFor="cfg-flood-alarm" className="mb-1 block text-xs font-medium text-light-on-surface">
                 Ngưỡng cảnh báo ngập nước (%)
               </label>
               <input
+                id="cfg-flood-alarm"
                 type="number"
                 min={5}
                 max={100}
                 value={envCfg.floodAlarmThreshold}
-                onChange={(e) =>
-                  setEnvCfg((p) => ({ ...p, floodAlarmThreshold: Number(e.target.value) }))
-                }
-                className="tabular-nums w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
+                onChange={(e) => setEnvCfg((p) => ({ ...p, floodAlarmThreshold: Number(e.target.value) }))}
+                className={INPUT_CLS}
               />
             </div>
           </div>
@@ -384,16 +359,12 @@ export function ConfigPage() {
                 floodAlarmThreshold: Math.min(100, Math.max(5, envCfg.floodAlarmThreshold)),
               })
             }
-            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-xs font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50"
           >
-            {saving === "env" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4" />
-            )}
+            {saving === "env" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Lưu & Đồng bộ xuống ESP32
           </button>
-        </div>
+        </SurfaceCard>
       </div>
     </div>
   );

@@ -1,30 +1,63 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
   Car,
-  CheckCircle2,
-  Cpu,
   Lightbulb,
   Loader2,
+  Map as MapIcon,
+  RefreshCw,
   Thermometer,
   Volume2,
   VolumeX,
+  Wind,
 } from "lucide-react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { SMART_CITY_DEVICES, toNumber, type TbTelemetryMap } from "@smartcity/tb-client";
 import { CityMap, type CityMapPoint } from "../components/CityMap";
+import { NoticeBanner, SegmentedControl, StatusBadge, SurfaceCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useSmartCityData } from "../hooks/useSmartCityData";
-import {
-  ALARM_STATUS_META,
-  SEVERITY_META,
-  formatDateTime,
-  resolveDeviceMeta,
-} from "../lib/tb";
+import { formatTimeShort, resolveDeviceMeta } from "../lib/tb";
+import { DESIGN_TOKENS } from "../lib/tokens";
 
-interface RpcFeedback {
-  type: "ok" | "err";
-  message: string;
+type SubsystemKey = "streetlight" | "parking" | "environment";
+type FilterKey = "all" | SubsystemKey;
+
+const FILTER_OPTIONS: Array<{ id: FilterKey; label: string }> = [
+  { id: "all", label: "Tất cả" },
+  { id: "streetlight", label: "Chiếu sáng" },
+  { id: "parking", label: "Đỗ xe" },
+  { id: "environment", label: "Môi trường" },
+];
+
+const CHART_RANGES = [
+  { id: "15m" as const, label: "15p", ms: 15 * 60 * 1000 },
+  { id: "1h" as const, label: "1g", ms: 60 * 60 * 1000 },
+  { id: "24h" as const, label: "24g", ms: 24 * 60 * 60 * 1000 },
+];
+
+type ChartRow = { ts: number; time: string; aqi?: number; temperature?: number };
+
+function mergeEnvTrend(map: TbTelemetryMap): ChartRow[] {
+  const byTs = new Map<number, ChartRow>();
+  for (const key of ["aqi", "temperature"] as const) {
+    for (const pt of map[key] ?? []) {
+      const row = byTs.get(pt.ts) ?? { ts: pt.ts, time: formatTimeShort(pt.ts) };
+      row[key] = toNumber(pt.value, 0);
+      byTs.set(pt.ts, row);
+    }
+  }
+  return Array.from(byTs.values()).sort((a, b) => a.ts - b.ts);
 }
 
 export function OverviewPage() {
@@ -37,17 +70,90 @@ export function OverviewPage() {
     environment,
     activeAlarms,
     error,
+    loading,
+    refresh,
     refreshAlarms,
   } = useSmartCityData();
 
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [selectedKey, setSelectedKey] = useState<SubsystemKey>("parking");
+  const [chartRange, setChartRange] = useState<"15m" | "1h" | "24h">("1h");
+  const [trendRows, setTrendRows] = useState<ChartRow[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
+
+  // Quick threshold sync inside Obsidian Inspector
+  const [quickLux, setQuickLux] = useState<number>(SMART_CITY_DEVICES.streetlight.defaultConfig.luxThreshold);
+  const [quickTemp, setQuickTemp] = useState<number>(SMART_CITY_DEVICES.environment.defaultConfig.tempAlarmThreshold);
+  const [savingThreshold, setSavingThreshold] = useState(false);
+
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<RpcFeedback | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; message: string } | null>(null);
+
+  // Keep selected device aligned when filtering
+  useEffect(() => {
+    if (filter !== "all") {
+      setSelectedKey(filter);
+    }
+  }, [filter]);
+
+  // Load quick thresholds from SHARED_SCOPE
+  useEffect(() => {
+    let active = true;
+    const loadThresholds = async () => {
+      try {
+        const [lRec, eRec] = await Promise.all([
+          registry.streetlight
+            ? client.devices.getAttributesRecord(registry.streetlight.id.id, "SHARED_SCOPE", ["luxThreshold"])
+            : Promise.resolve({} as Record<string, unknown>),
+          registry.environment
+            ? client.devices.getAttributesRecord(registry.environment.id.id, "SHARED_SCOPE", ["tempAlarmThreshold"])
+            : Promise.resolve({} as Record<string, unknown>),
+        ]);
+        if (!active) return;
+        setQuickLux(toNumber(lRec.luxThreshold, SMART_CITY_DEVICES.streetlight.defaultConfig.luxThreshold));
+        setQuickTemp(toNumber(eRec.tempAlarmThreshold, SMART_CITY_DEVICES.environment.defaultConfig.tempAlarmThreshold));
+      } catch {
+        // Keep defaults
+      }
+    };
+    void loadThresholds();
+    return () => {
+      active = false;
+    };
+  }, [client, registry.environment, registry.streetlight]);
+
+  // Load live mini trend chart
+  const loadTrend = useCallback(async () => {
+    if (!registry.environment) return;
+    const spec = CHART_RANGES.find((r) => r.id === chartRange) ?? CHART_RANGES[1];
+    const endTs = Date.now();
+    const startTs = endTs - spec.ms;
+    setTrendLoading(true);
+    try {
+      const map = await client.telemetry.getHistory(
+        registry.environment.id.id,
+        ["aqi", "temperature"],
+        startTs,
+        endTs,
+        120
+      );
+      setTrendRows(mergeEnvTrend(map));
+    } catch {
+      // Ignore transient chart error
+    } finally {
+      setTrendLoading(false);
+    }
+  }, [chartRange, client, registry.environment]);
+
+  useEffect(() => {
+    void loadTrend();
+  }, [loadTrend]);
 
   const onlineCoreCount = [registry.streetlight, registry.parking, registry.environment].filter(
     Boolean
   ).length;
 
-  const mapPoints = useMemo<CityMapPoint[]>(() => {
+  const allMapPoints = useMemo<CityMapPoint[]>(() => {
     const out: CityMapPoint[] = [];
 
     if (registry.streetlight) {
@@ -56,16 +162,13 @@ export function OverviewPage() {
       const hasAlarm = activeAlarms.some((a) => a.originator.id === id);
       out.push({
         id,
+        key: "streetlight",
         deviceName: registry.streetlight.name,
         displayName: meta.displayName,
         zone: meta.zone,
         latitude: meta.latitude,
         longitude: meta.longitude,
-        status: hasAlarm
-          ? "critical"
-          : streetlight?.mode === "MANUAL"
-            ? "warning"
-            : "normal",
+        status: hasAlarm ? "critical" : streetlight?.mode === "MANUAL" ? "warning" : "normal",
         summaryLines: streetlight
           ? [
               `Ánh sáng: ${streetlight.lux.toFixed(0)} lux · Đèn: ${streetlight.brightness}%`,
@@ -82,12 +185,13 @@ export function OverviewPage() {
       const hasAlarm = activeAlarms.some((a) => a.originator.id === id);
       out.push({
         id,
+        key: "parking",
         deviceName: registry.parking.name,
         displayName: meta.displayName,
         zone: meta.zone,
         latitude: meta.latitude,
         longitude: meta.longitude,
-        status: hasAlarm || parking?.occupied ? "critical" : parking?.mode === "MANUAL" ? "warning" : "normal",
+        status: hasAlarm || parking?.occupied ? "warning" : parking?.mode === "MANUAL" ? "warning" : "normal",
         summaryLines: parking
           ? [
               `Trạng thái ô: ${parking.occupied ? "Có xe" : "Trống"} (${parking.distanceCm.toFixed(1)} cm)`,
@@ -106,6 +210,7 @@ export function OverviewPage() {
       );
       out.push({
         id,
+        key: "environment",
         deviceName: registry.environment.name,
         displayName: meta.displayName,
         zone: meta.zone,
@@ -125,13 +230,16 @@ export function OverviewPage() {
     return out;
   }, [activeAlarms, environment, metaByDeviceId, parking, registry, streetlight]);
 
+  const visiblePoints =
+    filter === "all" ? allMapPoints : allMapPoints.filter((p) => p.key === filter);
+
   const runAction = async (key: string, label: string, fn: () => Promise<{ latencyMs?: number } | void>) => {
     setBusyKey(key);
     setFeedback(null);
     try {
       const res = await fn();
       const latency = res && typeof res.latencyMs === "number" ? ` (${res.latencyMs} ms)` : "";
-      setFeedback({ type: "ok", message: `Đã thực thi: ${label}${latency}` });
+      setFeedback({ type: "ok", message: `${label}${latency}` });
     } catch (err) {
       setFeedback({
         type: "err",
@@ -142,478 +250,593 @@ export function OverviewPage() {
     }
   };
 
+  const handleApplyQuickThresholds = async () => {
+    setSavingThreshold(true);
+    setFeedback(null);
+    try {
+      const tasks: Promise<void>[] = [];
+      if (registry.streetlight) {
+        tasks.push(
+          client.devices.saveAttributes(registry.streetlight.id.id, "SHARED_SCOPE", {
+            luxThreshold: Math.min(10000, Math.max(0, Number(quickLux) || 400)),
+          })
+        );
+      }
+      if (registry.environment) {
+        tasks.push(
+          client.devices.saveAttributes(registry.environment.id.id, "SHARED_SCOPE", {
+            tempAlarmThreshold: Math.min(80, Math.max(-20, Number(quickTemp) || 38)),
+          })
+        );
+      }
+      await Promise.all(tasks);
+      setFeedback({ type: "ok", message: "Đã đồng bộ ngưỡng Đèn (lux) & Nhiệt (°C) xuống ESP32." });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        message: err instanceof Error ? err.message : "Không thể lưu ngưỡng",
+      });
+    } finally {
+      setSavingThreshold(false);
+    }
+  };
+
   const handleAck = async (alarmId: string) => {
-    await runAction(`ack-${alarmId}`, "Xác nhận cảnh báo", async () => {
+    await runAction(`ack-${alarmId}`, "Đã xác nhận cảnh báo", async () => {
       await client.alarms.ackAlarm(alarmId);
       await refreshAlarms();
     });
   };
 
+  const handleClear = async (alarmId: string) => {
+    await runAction(`clr-${alarmId}`, "Đã xóa cảnh báo", async () => {
+      await client.alarms.clearAlarm(alarmId);
+      await refreshAlarms();
+    });
+  };
+
+  // Selected device inspector data
+  const inspector = useMemo(() => {
+    if (selectedKey === "streetlight") {
+      return {
+        name: "Đèn đường",
+        zone: "Khu A · Đường chính",
+        badge: streetlight?.lampOn ? `Đang bật (${streetlight.brightness}%)` : "Đang tắt",
+        badgeVariant: streetlight?.lampOn ? ("warning" as const) : ("success" as const),
+        metrics: [
+          { label: "Ánh sáng", value: streetlight ? `${streetlight.lux.toFixed(0)} lux` : "—" },
+          { label: "Chuyển động", value: streetlight ? (streetlight.motion ? "Có" : "Không") : "—" },
+          { label: "Độ sáng", value: streetlight ? `${streetlight.brightness}%` : "—" },
+          { label: "Chế độ", value: streetlight?.mode === "MANUAL" ? "Thủ công" : "Tự động" },
+        ],
+      };
+    }
+    if (selectedKey === "parking") {
+      return {
+        name: "Bãi đỗ xe",
+        zone: "Cổng 1",
+        badge: parking?.occupied ? "Có xe" : "Trống",
+        badgeVariant: parking?.occupied ? ("warning" as const) : ("success" as const),
+        metrics: [
+          { label: "Khoảng cách", value: parking ? `${parking.distanceCm.toFixed(1)} cm` : "—" },
+          { label: "Rào chắn", value: parking ? (parking.gateOpen ? `Mở (${parking.gateAngle}°)` : "Đóng") : "—" },
+          { label: "Chế độ", value: parking?.mode === "MANUAL" ? "Thủ công" : "Tự động" },
+          { label: "FSM", value: parking?.fsmState ?? "—" },
+        ],
+      };
+    }
+    return {
+      name: "Trạm môi trường",
+      zone: "Trung tâm",
+      badge: environment?.alarmActive ? (environment.buzzerMuted ? "Đã tắt còi" : "Báo động") : "Ổn định",
+      badgeVariant: environment?.alarmActive
+        ? environment.buzzerMuted
+          ? ("warning" as const)
+          : ("error" as const)
+        : ("success" as const),
+      metrics: [
+        {
+          label: "Nhiệt · Ẩm",
+          value: environment ? `${environment.temperature.toFixed(1)}°C · ${environment.humidity.toFixed(0)}%` : "—",
+        },
+        { label: "Chất lượng khí", value: environment ? `${environment.aqi} AQI` : "—" },
+        { label: "Mực nước", value: environment ? `${environment.waterLevelPct}%` : "—" },
+        { label: "Còi", value: environment?.buzzerMuted ? "Đã tắt" : environment?.alarmActive ? "Đang kêu" : "Tắt" },
+      ],
+    };
+  }, [environment, parking, selectedKey, streetlight]);
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
-        </div>
+        <NoticeBanner tone="err">{error}</NoticeBanner>
+      )}
+      {feedback && (
+        <NoticeBanner tone={feedback.type} onClose={() => setFeedback(null)}>
+          {feedback.message}
+        </NoticeBanner>
       )}
 
-      {feedback && (
-        <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm ${
-            feedback.type === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            {feedback.type === "ok" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-            )}
-            {feedback.message}
-          </span>
+      {/* Page Title & Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
+          Tổng quan
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            ariaLabel="Bộ lọc phân hệ"
+            options={FILTER_OPTIONS}
+            value={filter}
+            onChange={setFilter}
+          />
           <button
             type="button"
-            onClick={() => setFeedback(null)}
-            className="text-xs font-semibold underline opacity-80 hover:opacity-100"
+            onClick={() => {
+              void refresh();
+              void loadTrend();
+            }}
+            disabled={loading || trendLoading}
+            aria-label="Làm mới dữ liệu"
+            title="Làm mới dữ liệu"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface transition-colors hover:bg-light-surface-container-low disabled:opacity-50"
           >
-            Đóng
+            <RefreshCw className={`h-4 w-4 ${loading || trendLoading ? "animate-spin" : ""}`} />
           </button>
         </div>
-      )}
-
-      {/* Row 1: KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Thiết bị Smart City
-            </span>
-            <Cpu className="h-4 w-4 text-sky-600" />
-          </div>
-          <p className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-            {onlineCoreCount} <span className="text-base font-medium text-slate-400">/ 3</span>
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Tổng thiết bị tenant: {registry.all.length}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Cảnh báo đang mở
-            </span>
-            <AlertTriangle
-              className={`h-4 w-4 ${activeAlarms.length > 0 ? "text-rose-600" : "text-emerald-600"}`}
-            />
-          </div>
-          <p
-            className={`tabular-nums mt-2 text-2xl font-bold ${
-              activeAlarms.length > 0 ? "text-rose-600" : "text-slate-900"
-            }`}
-          >
-            {activeAlarms.length}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {activeAlarms.length > 0 ? "Cần kiểm tra & xác nhận" : "Hệ thống hoạt động ổn định"}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Môi trường trung tâm
-            </span>
-            <Thermometer className="h-4 w-4 text-amber-500" />
-          </div>
-          <p className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-            {environment ? `${environment.temperature.toFixed(1)}°C` : "—"}
-          </p>
-          <p className="tabular-nums mt-1 text-xs text-slate-500">
-            {environment
-              ? `Ẩm ${environment.humidity.toFixed(0)}% · AQI ${environment.aqi} · Nước ${environment.waterLevelPct}%`
-              : "Chưa nhận telemetry"}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Bãi đỗ xe Cổng 1
-            </span>
-            <Car
-              className={`h-4 w-4 ${parking?.occupied ? "text-rose-600" : "text-emerald-600"}`}
-            />
-          </div>
-          <p
-            className={`mt-2 text-2xl font-bold ${
-              !parking ? "text-slate-900" : parking.occupied ? "text-rose-600" : "text-emerald-600"
-            }`}
-          >
-            {!parking ? "—" : parking.occupied ? "Có xe" : "Trống"}
-          </p>
-          <p className="tabular-nums mt-1 text-xs text-slate-500">
-            {parking
-              ? `${parking.distanceCm.toFixed(1)} cm · Rào ${parking.gateOpen ? "Mở" : "Đóng"}`
-              : "Chưa nhận telemetry"}
-          </p>
-        </div>
       </div>
 
-      {/* Row 2: Map + Live Subsystem Cards */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-7">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">Bản đồ phân bố thiết bị</h2>
-              <p className="text-xs text-slate-500">Khu vực HVKTMM · Hà Nội (nhấp vào ghim xem chi tiết)</p>
-            </div>
-            <Link
-              to="/devices"
-              className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:text-sky-700"
-            >
-              Chỉnh tọa độ
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+      {/* 4-Column KPI Strip */}
+      <section aria-label="Chỉ số tổng quan" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <SurfaceCard className="flex flex-col justify-between gap-3 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-light-on-surface-variant">Thiết bị</span>
+            <span className="inline-flex h-5 w-5 items-center justify-center text-success">
+              <Lightbulb className="h-4 w-4" />
+            </span>
           </div>
-          <CityMap points={mapPoints} />
-        </div>
-
-        <div className="space-y-3.5 xl:col-span-5">
-          {/* Streetlight Card */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                  <Lightbulb className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Đèn đường thông minh</h3>
-                  <p className="font-mono text-[11px] text-slate-500">Smart-Streetlight-01</p>
-                </div>
-              </div>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700">
-                {streetlight?.fsmState ?? "—"}
-              </span>
-            </div>
-            <div className="tabular-nums mt-3 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5 text-center text-xs">
-              <div>
-                <p className="text-[11px] text-slate-500">Ánh sáng</p>
-                <p className="font-semibold text-slate-900">
-                  {streetlight ? `${streetlight.lux.toFixed(0)} lx` : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Độ sáng đèn</p>
-                <p className="font-semibold text-slate-900">
-                  {streetlight ? `${streetlight.brightness}%` : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Chuyển động</p>
-                <p className="font-semibold text-slate-900">
-                  {streetlight ? (streetlight.motion ? "Có" : "Không") : "—"}
-                </p>
-              </div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={!registry.streetlight || busyKey !== null}
-                onClick={() =>
-                  registry.streetlight &&
-                  runAction("light-100", "Bật đèn 100%", () =>
-                    client.rpc.setLight(registry.streetlight!.id.id, {
-                      mode: "MANUAL",
-                      on: true,
-                      brightness: 100,
-                    })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-600 disabled:opacity-50"
-              >
-                {busyKey === "light-100" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Bật 100%
-              </button>
-              <button
-                type="button"
-                disabled={!registry.streetlight || busyKey !== null}
-                onClick={() =>
-                  registry.streetlight &&
-                  runAction("light-auto", "Đèn chế độ Tự động", () =>
-                    client.rpc.setLight(registry.streetlight!.id.id, { mode: "AUTO" })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {busyKey === "light-auto" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Tự động
-              </button>
-            </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="tabular-nums text-2xl font-semibold tracking-tight text-light-on-surface">
+              {onlineCoreCount} / 3
+            </span>
+            <StatusBadge
+              label={onlineCoreCount === 3 ? "Ổn định" : "Thiếu node"}
+              variant={onlineCoreCount === 3 ? "success" : "warning"}
+            />
           </div>
+        </SurfaceCard>
 
-          {/* Parking Card */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
-                  <Car className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Bãi đỗ xe Cổng 1</h3>
-                  <p className="font-mono text-[11px] text-slate-500">Smart-Parking-01</p>
-                </div>
-              </div>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700">
-                {parking?.fsmState ?? "—"}
-              </span>
-            </div>
-            <div className="tabular-nums mt-3 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5 text-center text-xs">
-              <div>
-                <p className="text-[11px] text-slate-500">Khoảng cách</p>
-                <p className="font-semibold text-slate-900">
-                  {parking ? `${parking.distanceCm.toFixed(1)} cm` : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Ô đỗ</p>
-                <p className={`font-semibold ${parking?.occupied ? "text-rose-600" : "text-emerald-600"}`}>
-                  {parking ? (parking.occupied ? "Có xe" : "Trống") : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Rào chắn</p>
-                <p className="font-semibold text-slate-900">
-                  {parking ? `${parking.gateOpen ? "Mở" : "Đóng"} (${parking.gateAngle}°)` : "—"}
-                </p>
-              </div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={!registry.parking || busyKey !== null}
-                onClick={() =>
-                  registry.parking &&
-                  runAction("gate-open", "Mở rào chắn", () =>
-                    client.rpc.setGate(registry.parking!.id.id, { mode: "MANUAL", action: "OPEN" })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-              >
-                {busyKey === "gate-open" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Mở rào
-              </button>
-              <button
-                type="button"
-                disabled={!registry.parking || busyKey !== null}
-                onClick={() =>
-                  registry.parking &&
-                  runAction("gate-close", "Đóng rào chắn", () =>
-                    client.rpc.setGate(registry.parking!.id.id, { mode: "MANUAL", action: "CLOSE" })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                {busyKey === "gate-close" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Đóng rào
-              </button>
-              <button
-                type="button"
-                disabled={!registry.parking || busyKey !== null}
-                onClick={() =>
-                  registry.parking &&
-                  runAction("gate-auto", "Rào chắn Tự động", () =>
-                    client.rpc.setGate(registry.parking!.id.id, { mode: "AUTO" })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                Tự động
-              </button>
-            </div>
+        <SurfaceCard className="flex flex-col justify-between gap-3 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-light-on-surface-variant">Cảnh báo</span>
+            <AlertTriangle className={`h-4 w-4 ${activeAlarms.length > 0 ? "text-warning" : "text-success"}`} />
           </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="tabular-nums text-2xl font-semibold tracking-tight text-light-on-surface">
+              {activeAlarms.length}
+            </span>
+            <StatusBadge
+              label={activeAlarms.length > 0 ? (parking?.occupied ? "Cổng 1 đầy" : "Đang mở") : "Bình thường"}
+              variant={activeAlarms.length > 0 ? "warning" : "success"}
+            />
+          </div>
+        </SurfaceCard>
 
-          {/* Environment Card */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`flex h-9 w-9 items-center justify-center rounded-lg ${
-                    environment?.alarmActive
-                      ? "bg-rose-50 text-rose-600"
-                      : "bg-emerald-50 text-emerald-600"
-                  }`}
+        <SurfaceCard className="flex flex-col justify-between gap-3 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-light-on-surface-variant">Nhiệt độ & Ẩm</span>
+            <Thermometer className="h-4 w-4 text-light-on-surface-variant" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="tabular-nums text-2xl font-semibold tracking-tight text-light-on-surface">
+              {environment ? `${environment.temperature.toFixed(1)} °C` : "—"}
+            </span>
+            <span className="tabular-nums font-mono text-xs text-light-on-surface-variant">
+              {environment ? `${environment.humidity.toFixed(0)}%` : "—"}
+            </span>
+          </div>
+        </SurfaceCard>
+
+        <SurfaceCard className="flex flex-col justify-between gap-3 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-light-on-surface-variant">Không khí & Nước</span>
+            <Wind className="h-4 w-4 text-light-on-surface-variant" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="tabular-nums text-2xl font-semibold tracking-tight text-light-on-surface">
+              {environment ? `${environment.aqi} AQI` : "—"}
+            </span>
+            <span className="tabular-nums font-mono text-xs text-light-on-surface-variant">
+              {environment ? `${environment.waterLevelPct}%` : "—"}
+            </span>
+          </div>
+        </SurfaceCard>
+      </section>
+
+      {/* Main 8/4 Split: Map + Trend Chart | Obsidian Contrast Inspector */}
+      <section className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* Left 8 Columns */}
+        <div className="flex flex-col gap-6 lg:col-span-8">
+          {/* Interactive Map Card */}
+          <SurfaceCard className="overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant px-4 py-3">
+              <div className="flex items-center gap-2">
+                <MapIcon className="h-4 w-4 text-light-primary" />
+                <h2 className="text-base font-semibold text-light-on-surface">Bản đồ thiết bị</h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  { key: "streetlight", label: "Đèn đường", icon: Lightbulb },
+                  { key: "parking", label: "Bãi đỗ xe", icon: Car },
+                  { key: "environment", label: "Môi trường", icon: Thermometer },
+                ] as const).map((btn) => {
+                  const Icon = btn.icon;
+                  const active = selectedKey === btn.key;
+                  return (
+                    <button
+                      key={btn.key}
+                      type="button"
+                      onClick={() => setSelectedKey(btn.key)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        active
+                          ? "border-light-primary bg-light-primary text-light-on-primary"
+                          : "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:border-light-primary hover:text-light-on-surface"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{btn.label}</span>
+                    </button>
+                  );
+                })}
+                <span className="ml-1 hidden font-mono text-[11px] text-light-on-surface-variant sm:inline">
+                  HVKTMM
+                </span>
+              </div>
+            </div>
+            <CityMap
+              points={visiblePoints}
+              selectedKey={selectedKey}
+              onSelect={setSelectedKey}
+            />
+          </SurfaceCard>
+
+          {/* Historical Dual Trend Card */}
+          <SurfaceCard className="p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-light-on-surface">Nhiệt độ & Không khí</h2>
+                <p className="font-mono text-[11px] text-light-on-surface-variant">
+                  Smart-Environment-01
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <SegmentedControl
+                  ariaLabel="Khoảng thời gian biểu đồ"
+                  options={CHART_RANGES.map((r) => ({ id: r.id, label: r.label }))}
+                  value={chartRange}
+                  onChange={setChartRange}
+                />
+                <Link
+                  to="/analytics"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-light-primary hover:underline"
                 >
-                  <Thermometer className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Trạm môi trường & An toàn</h3>
-                  <p className="font-mono text-[11px] text-slate-500">Smart-Environment-01</p>
-                </div>
-              </div>
-              <span
-                className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
-                  environment?.alarmActive
-                    ? "border-rose-200 bg-rose-50 text-rose-700"
-                    : "border-slate-200 bg-slate-50 text-slate-700"
-                }`}
-              >
-                {environment?.fsmState ?? "—"}
-              </span>
-            </div>
-            <div className="tabular-nums mt-3 grid grid-cols-4 gap-2 rounded-lg bg-slate-50 p-2.5 text-center text-xs">
-              <div>
-                <p className="text-[11px] text-slate-500">Nhiệt độ</p>
-                <p className="font-semibold text-slate-900">
-                  {environment ? `${environment.temperature.toFixed(1)}°C` : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Độ ẩm</p>
-                <p className="font-semibold text-slate-900">
-                  {environment ? `${environment.humidity.toFixed(0)}%` : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">AQI</p>
-                <p className="font-semibold text-slate-900">{environment ? environment.aqi : "—"}</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Mực nước</p>
-                <p className="font-semibold text-slate-900">
-                  {environment ? `${environment.waterLevelPct}%` : "—"}
-                </p>
+                  Chi tiết <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
               </div>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={!registry.environment || busyKey !== null}
-                onClick={() =>
-                  registry.environment &&
-                  runAction("alarm-mute", "Tắt còi báo động", () =>
-                    client.rpc.setAlarm(registry.environment!.id.id, { action: "MUTE" })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-              >
-                <VolumeX className="h-3.5 w-3.5" />
-                Tắt còi
-              </button>
-              <button
-                type="button"
-                disabled={!registry.environment || busyKey !== null}
-                onClick={() =>
-                  registry.environment &&
-                  runAction("alarm-test", "Thử còi báo động", () =>
-                    client.rpc.setAlarm(registry.environment!.id.id, { action: "TEST" })
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                Thử còi
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
 
-      {/* Row 3: Active Alarms Quick Table */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">Cảnh báo đang mở gần đây</h2>
-            <p className="text-xs text-slate-500">Tự động cập nhật mỗi 10 giây từ ThingsBoard</p>
-          </div>
-          <Link
-            to="/alarms"
-            className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:text-sky-700"
-          >
-            Xem tất cả
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+            {trendRows.length === 0 ? (
+              <div className="flex h-[170px] items-center justify-center rounded-lg border border-dashed border-light-outline-variant bg-light-surface-container-low text-xs text-light-on-surface-variant">
+                {trendLoading ? "Đang tải dữ liệu lịch sử..." : "Chưa có dữ liệu lịch sử trong khoảng thời gian này."}
+              </div>
+            ) : (
+              <div>
+                <div className="h-[175px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendRows}>
+                      <CartesianGrid stroke={DESIGN_TOKENS.surfaceContainer} strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="time" tick={{ fontSize: 11, fill: DESIGN_TOKENS.textVariant }} axisLine={{ stroke: DESIGN_TOKENS.border }} />
+                      <YAxis yAxisId="left" tick={{ fontSize: 11, fill: DESIGN_TOKENS.textVariant }} axisLine={false} tickLine={false} width={40} />
+                      <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: DESIGN_TOKENS.textVariant }} axisLine={false} tickLine={false} width={36} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: DESIGN_TOKENS.surface,
+                          borderColor: DESIGN_TOKENS.border,
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                        }}
+                      />
+                      <Line
+                        yAxisId="left"
+                        type="monotone"
+                        dataKey="aqi"
+                        name="AQI"
+                        stroke={DESIGN_TOKENS.primary}
+                        strokeWidth={2}
+                        dot={false}
+                        connectNulls
+                      />
+                      <Line
+                        yAxisId="right"
+                        type="monotone"
+                        dataKey="temperature"
+                        name="Nhiệt độ (°C)"
+                        stroke={DESIGN_TOKENS.text}
+                        strokeWidth={2}
+                        strokeDasharray="4 3"
+                        dot={false}
+                        connectNulls
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-2 flex items-center gap-5 text-xs text-light-on-surface-variant">
+                  <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                    <span className="inline-block h-0.5 w-3.5 bg-light-primary" />
+                    AQI {environment?.aqi ?? "—"}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                    <span className="inline-block h-0.5 w-3.5 border-t-2 border-dashed border-light-on-surface" />
+                    {environment ? `${environment.temperature.toFixed(1)} °C` : "—"}
+                  </span>
+                </div>
+              </div>
+            )}
+          </SurfaceCard>
         </div>
 
-        {activeAlarms.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-            <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-            <p className="mt-2 text-sm font-medium text-slate-800">Không có cảnh báo đang hoạt động</p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Toàn bộ cảm biến đô thị đang nằm trong ngưỡng an toàn.
-            </p>
+        {/* Right 4 Columns: Obsidian Contrast Inspector */}
+        <aside className="flex flex-col gap-5 rounded-xl bg-light-inverse-surface p-5 text-light-inverse-on-surface lg:sticky lg:top-20 lg:col-span-4">
+          <div className="flex items-start justify-between gap-2 border-b border-dark-outline-variant pb-4">
+            <div>
+              <h2 className="text-xl font-semibold leading-tight text-light-inverse-on-surface">
+                {inspector.name}
+              </h2>
+              <p className="mt-0.5 text-xs text-dark-on-surface-variant">{inspector.zone}</p>
+            </div>
+            <StatusBadge label={inspector.badge} variant={inspector.badgeVariant} />
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-5 py-2.5">Mức độ</th>
-                  <th className="px-5 py-2.5">Loại cảnh báo</th>
-                  <th className="px-5 py-2.5">Thiết bị</th>
-                  <th className="px-5 py-2.5">Trạng thái</th>
-                  <th className="px-5 py-2.5">Thời điểm</th>
-                  <th className="px-5 py-2.5 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {activeAlarms.slice(0, 6).map((alarm) => {
-                  const sev = SEVERITY_META[alarm.severity] ?? SEVERITY_META.INDETERMINATE;
-                  const st = ALARM_STATUS_META[alarm.status] ?? {
-                    label: alarm.status,
-                    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
-                  };
+
+          {/* 2x2 Live Telemetry Spec Cells */}
+          <div className="grid grid-cols-2 gap-2">
+            {inspector.metrics.map((m) => (
+              <div key={m.label} className="rounded-lg bg-dark-surface-container-high p-3">
+                <span className="block text-[11px] text-dark-on-surface-variant">{m.label}</span>
+                <span className="tabular-nums mt-0.5 block font-mono text-sm font-medium text-light-inverse-on-surface">
+                  {m.value}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Quick RPC Actions for Selected Subsystem */}
+          <div className="border-t border-dark-outline-variant pt-4">
+            <span className="mb-2 block text-xs font-medium text-light-inverse-on-surface">
+              Điều khiển nhanh (RPC)
+            </span>
+            {selectedKey === "streetlight" && (
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={!registry.streetlight || busyKey !== null}
+                  onClick={() =>
+                    void runAction("l-on", "Bật đèn 100%", () =>
+                      client.rpc.setLight(registry.streetlight!.id.id, { mode: "MANUAL", on: true, brightness: 100 })
+                    )
+                  }
+                  className="rounded-sm bg-light-primary px-2 py-1.5 text-xs font-medium text-white hover:bg-light-primary-container disabled:opacity-50"
+                >
+                  Bật 100%
+                </button>
+                <button
+                  type="button"
+                  disabled={!registry.streetlight || busyKey !== null}
+                  onClick={() =>
+                    void runAction("l-off", "Tắt đèn", () =>
+                      client.rpc.setLight(registry.streetlight!.id.id, { mode: "MANUAL", on: false, brightness: 0 })
+                    )
+                  }
+                  className="rounded-sm border border-dark-outline-variant px-2 py-1.5 text-xs font-medium text-light-inverse-on-surface hover:bg-dark-surface-container-high disabled:opacity-50"
+                >
+                  Tắt
+                </button>
+                <button
+                  type="button"
+                  disabled={!registry.streetlight || busyKey !== null}
+                  onClick={() =>
+                    void runAction("l-auto", "Đèn → Tự động", () =>
+                      client.rpc.setLight(registry.streetlight!.id.id, { mode: "AUTO" })
+                    )
+                  }
+                  className="rounded-sm border border-dark-outline-variant px-2 py-1.5 text-xs font-medium text-light-inverse-on-surface hover:bg-dark-surface-container-high disabled:opacity-50"
+                >
+                  Tự động
+                </button>
+              </div>
+            )}
+            {selectedKey === "parking" && (
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={!registry.parking || busyKey !== null}
+                  onClick={() =>
+                    void runAction("p-open", "Mở rào chắn", () =>
+                      client.rpc.setGate(registry.parking!.id.id, { mode: "MANUAL", action: "OPEN" })
+                    )
+                  }
+                  className="rounded-sm bg-light-primary px-2 py-1.5 text-xs font-medium text-white hover:bg-light-primary-container disabled:opacity-50"
+                >
+                  Mở rào
+                </button>
+                <button
+                  type="button"
+                  disabled={!registry.parking || busyKey !== null}
+                  onClick={() =>
+                    void runAction("p-close", "Đóng rào chắn", () =>
+                      client.rpc.setGate(registry.parking!.id.id, { mode: "MANUAL", action: "CLOSE" })
+                    )
+                  }
+                  className="rounded-sm border border-dark-outline-variant px-2 py-1.5 text-xs font-medium text-light-inverse-on-surface hover:bg-dark-surface-container-high disabled:opacity-50"
+                >
+                  Đóng rào
+                </button>
+                <button
+                  type="button"
+                  disabled={!registry.parking || busyKey !== null}
+                  onClick={() =>
+                    void runAction("p-auto", "Rào → Tự động", () =>
+                      client.rpc.setGate(registry.parking!.id.id, { mode: "AUTO" })
+                    )
+                  }
+                  className="rounded-sm border border-dark-outline-variant px-2 py-1.5 text-xs font-medium text-light-inverse-on-surface hover:bg-dark-surface-container-high disabled:opacity-50"
+                >
+                  Tự động
+                </button>
+              </div>
+            )}
+            {selectedKey === "environment" && (
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={!registry.environment || busyKey !== null}
+                  onClick={() =>
+                    void runAction("e-mute", "Tắt còi", () =>
+                      client.rpc.setAlarm(registry.environment!.id.id, { action: "MUTE" })
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1 rounded-sm border border-dark-outline-variant px-2 py-1.5 text-xs font-medium text-light-inverse-on-surface hover:bg-dark-surface-container-high disabled:opacity-50"
+                >
+                  <VolumeX className="h-3.5 w-3.5" /> Tắt còi
+                </button>
+                <button
+                  type="button"
+                  disabled={!registry.environment || busyKey !== null}
+                  onClick={() =>
+                    void runAction("e-test", "Thử còi", () =>
+                      client.rpc.setAlarm(registry.environment!.id.id, { action: "TEST" })
+                    )
+                  }
+                  className="inline-flex items-center justify-center gap-1 rounded-sm border border-dark-outline-variant px-2 py-1.5 text-xs font-medium text-light-inverse-on-surface hover:bg-dark-surface-container-high disabled:opacity-50"
+                >
+                  <Volume2 className="h-3.5 w-3.5" /> Thử còi
+                </button>
+                <button
+                  type="button"
+                  disabled={!registry.environment || busyKey !== null}
+                  onClick={() =>
+                    void runAction("e-lcd", "Đổi trang LCD", () =>
+                      client.rpc.setLcdPage(registry.environment!.id.id, { page: "NEXT" })
+                    )
+                  }
+                  className="rounded-sm bg-light-primary px-2 py-1.5 text-xs font-medium text-white hover:bg-light-primary-container disabled:opacity-50"
+                >
+                  Đổi LCD
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Threshold Quick Sync */}
+          <div className="space-y-2.5 border-t border-dark-outline-variant pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-light-inverse-on-surface">Ngưỡng tự động</span>
+              <Link to="/config" className="text-[11px] text-dark-on-surface-variant hover:text-white">
+                Tất cả ngưỡng →
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="rounded-lg bg-dark-surface-container-high p-2.5">
+                <span className="mb-1 block text-[11px] text-dark-on-surface-variant">Đèn (lux)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={quickLux}
+                  onChange={(e) => setQuickLux(Number(e.target.value))}
+                  className="tabular-nums w-full rounded-sm border border-dark-outline-variant bg-dark-surface-container-lowest px-2 py-1 font-mono text-xs text-light-inverse-on-surface outline-none focus:border-light-inverse-primary"
+                />
+              </label>
+              <label className="rounded-lg bg-dark-surface-container-high p-2.5">
+                <span className="mb-1 block text-[11px] text-dark-on-surface-variant">Nhiệt (°C)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  min={-20}
+                  max={80}
+                  value={quickTemp}
+                  onChange={(e) => setQuickTemp(Number(e.target.value))}
+                  className="tabular-nums w-full rounded-sm border border-dark-outline-variant bg-dark-surface-container-lowest px-2 py-1 font-mono text-xs text-light-inverse-on-surface outline-none focus:border-light-inverse-primary"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={savingThreshold}
+              onClick={() => void handleApplyQuickThresholds()}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-light-primary-container disabled:opacity-50"
+            >
+              {savingThreshold && <Loader2 className="h-4 w-4 animate-spin" />}
+              Áp dụng
+            </button>
+          </div>
+
+          {/* Active Alarms inside Obsidian Pane */}
+          <div className="space-y-2.5 border-t border-dark-outline-variant pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-light-inverse-on-surface">Cảnh báo</span>
+              <Link to="/alarms" className="tabular-nums font-mono text-[11px] text-dark-on-surface-variant hover:text-white">
+                {activeAlarms.length} mới →
+              </Link>
+            </div>
+            {activeAlarms.length === 0 ? (
+              <div className="rounded-lg bg-dark-surface-container-high p-3 text-xs text-dark-on-surface-variant">
+                Hệ thống không có cảnh báo đang hoạt động.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {activeAlarms.slice(0, 3).map((alarm) => {
                   const canAck = alarm.status === "ACTIVE_UNACK";
                   return (
-                    <tr key={alarm.id.id} className="hover:bg-slate-50/70">
-                      <td className="px-5 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${sev.badgeClass}`}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full ${sev.dotClass}`} />
-                          {sev.label}
+                    <div key={alarm.id.id} className="space-y-2 rounded-lg bg-dark-surface-container-high p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <StatusBadge
+                          label={alarm.type}
+                          variant={alarm.severity === "CRITICAL" ? "error" : "warning"}
+                        />
+                        <span className="tabular-nums font-mono text-[11px] text-dark-on-surface-variant">
+                          {formatTimeShort(alarm.createdTime).slice(0, 5)}
                         </span>
-                      </td>
-                      <td className="px-5 py-3 font-mono text-xs font-semibold text-slate-800">
-                        {alarm.type}
-                      </td>
-                      <td className="px-5 py-3 text-xs text-slate-700">
+                      </div>
+                      <p className="text-[11px] text-dark-on-surface-variant">
                         {alarm.originatorName ?? alarm.originator.id}
-                      </td>
-                      <td className="px-5 py-3">
-                        <span
-                          className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${st.badgeClass}`}
-                        >
-                          {st.label}
-                        </span>
-                      </td>
-                      <td className="tabular-nums px-5 py-3 text-xs text-slate-500">
-                        {formatDateTime(alarm.createdTime)}
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        {canAck ? (
+                      </p>
+                      <div className="flex items-center gap-2">
+                        {canAck && (
                           <button
                             type="button"
                             disabled={busyKey !== null}
-                            onClick={() => handleAck(alarm.id.id)}
-                            className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+                            onClick={() => void handleAck(alarm.id.id)}
+                            className="flex-1 rounded-sm bg-light-primary px-2.5 py-1.5 text-xs font-medium text-white hover:bg-light-primary-container disabled:opacity-50"
                           >
                             Xác nhận
                           </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">Đã xác nhận</span>
                         )}
-                      </td>
-                    </tr>
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => void handleClear(alarm.id.id)}
+                          className="flex-1 rounded-sm border border-dark-outline-variant px-2.5 py-1.5 text-xs font-medium text-light-inverse-on-surface hover:bg-dark-surface-container-highest disabled:opacity-50"
+                        >
+                          Đóng
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </aside>
+      </section>
     </div>
   );
 }
