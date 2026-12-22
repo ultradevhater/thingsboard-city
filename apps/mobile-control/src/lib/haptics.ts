@@ -17,3 +17,11 @@ export function triggerImpactHaptic(heavy = false): void {
     // Ignore on platforms/simulators without haptic hardware
   }
 }
+
+export function triggerCriticalAlertHaptic(): void {
+  try {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+  } catch {
+    // Ignore on platforms/simulators without haptic hardware
+  }
+}

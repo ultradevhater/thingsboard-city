@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  CITY_SCENES,
   MemoryTokenStorage,
+  SMART_CITY_ASSETS,
   SMART_CITY_DEVICES,
   TbApiError,
   ThingsBoardClient,
+  applyCityScene,
+  computeCityMetrics,
   createDemoClient,
   formatActionLabel,
   formatAlarmTypeLabel,
+  formatCitySceneLabel,
   formatDeviceLabel,
   formatRpcResponseSummary,
+  formatSensorFaultLabel,
+  getActiveCityScene,
   isDemoClient,
   parseEnvironmentTelemetry,
   parseParkingTelemetry,
@@ -416,5 +423,281 @@ describe("createDemoClient", () => {
       formatRpcResponseSummary("setLight", { ok: true, mode: "AUTO" }),
       "Đã chuyển về chế độ tự động"
     );
+    assert.equal(formatAlarmTypeLabel("SENSOR_FAULT"), "Lỗi cảm biến phần cứng");
+    assert.equal(formatSensorFaultLabel("OK"), "Tất cả cảm biến bình thường");
+    assert.equal(formatSensorFaultLabel("DHT22"), "Lỗi cảm biến nhiệt độ / độ ẩm");
+    assert.equal(formatSensorFaultLabel("HC-SR04"), "Lỗi cảm biến khoảng cách bãi đỗ");
+    assert.equal(formatSensorFaultLabel("DHT22+HC-SR04"), "Lỗi cảm biến nhiệt ẩm và khoảng cách");
+    assert.equal(formatActionLabel("getDiagnostics"), "Kiểm tra chẩn đoán thiết bị");
+    assert.equal(formatActionLabel("rebootDevice", { confirm: true }), "Khởi động lại bộ điều khiển");
+    assert.equal(
+      formatRpcResponseSummary("rebootDevice", { ok: true, rebooting: true }),
+      "Đã gửi lệnh khởi động lại bộ điều khiển"
+    );
+    assert.match(
+      formatRpcResponseSummary("getDiagnostics", {
+        ok: true,
+        firmwareVersion: "1.2.0",
+        bufferedCount: 3,
+        faultDetail: "DHT22",
+      }),
+      /1\.2\.0.*3.*nhiệt độ/
+    );
+  });
+
+  it("parses v1.2 edge KPIs, sensor fault flags, and maintenance RPCs", async () => {
+    const light = parseStreetlightTelemetry({
+      lux: [{ ts: 5000, value: 120 }],
+      motion: [{ ts: 5000, value: false }],
+      lampOn: [{ ts: 5000, value: true }],
+      brightness: [{ ts: 5000, value: 30 }],
+      mode: [{ ts: 5000, value: "AUTO" }],
+      fsmState: [{ ts: 5000, value: "NIGHT_IDLE" }],
+      powerWatts: [{ ts: 5000, value: "18.0" }],
+      energySavedWh: [{ ts: 5000, value: 12.75 }],
+    });
+    assert.equal(light.powerWatts, 18);
+    assert.equal(light.energySavedWh, 12.75);
+
+    const parking = parseParkingTelemetry({
+      distanceCm: [{ ts: 5000, value: 16 }],
+      occupied: [{ ts: 5000, value: true }],
+      gateOpen: [{ ts: 5000, value: false }],
+      gateAngle: [{ ts: 5000, value: 0 }],
+      mode: [{ ts: 5000, value: "AUTO" }],
+      fsmState: [{ ts: 5000, value: "OCCUPIED_CLOSED" }],
+      dailyVehicles: [{ ts: 5000, value: "19" }],
+      avgDwellSec: [{ ts: 5000, value: 380 }],
+    });
+    assert.equal(parking.dailyVehicles, 19);
+    assert.equal(parking.avgDwellSec, 380);
+
+    const env = parseEnvironmentTelemetry({
+      temperature: [{ ts: 5000, value: 29.5 }],
+      humidity: [{ ts: 5000, value: 60 }],
+      aqi: [{ ts: 5000, value: 180 }],
+      waterLevelPct: [{ ts: 5000, value: 15 }],
+      alarmActive: [{ ts: 5000, value: false }],
+      buzzerMuted: [{ ts: 5000, value: false }],
+      lcdPage: [{ ts: 5000, value: 2 }],
+      fsmState: [{ ts: 5000, value: "NORMAL" }],
+      bufferedCount: [{ ts: 5000, value: "4" }],
+      sensorFault: [{ ts: 5000, value: "true" }],
+      faultDetail: [{ ts: 5000, value: "HC-SR04" }],
+    });
+    assert.equal(env.bufferedCount, 4);
+    assert.equal(env.sensorFault, true);
+    assert.equal(env.faultDetail, "HC-SR04");
+
+    // Live-mock RPC calls
+    const sent: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const mockClient = new ThingsBoardClient({
+      baseUrl: "https://thingsboard.cloud",
+      fetchImpl: async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as { method: string; params: Record<string, unknown> };
+        sent.push(body);
+        if (body.method === "getDiagnostics") {
+          return jsonResponse({ ok: true, firmwareVersion: "1.2.0", bufferedCount: 2, sensorFault: false, faultDetail: "OK" });
+        }
+        return jsonResponse({ ok: true, rebooting: true, delayMs: 500 });
+      },
+    });
+    const diag = await mockClient.rpc.getDiagnostics("d-env");
+    const reb = await mockClient.rpc.rebootDevice("d-env", { confirm: true });
+    assert.equal(diag.response.firmwareVersion, "1.2.0");
+    assert.equal(diag.response.bufferedCount, 2);
+    assert.equal(reb.response.rebooting, true);
+    assert.deepEqual(sent[1].params, { confirm: true });
+
+    // Demo Mode sensor_fault scenario + maintenance RPCs
+    const demoClient = createDemoClient({ rpcDelayMs: 0 });
+    const reg = await demoClient.devices.getSmartCityDevices();
+    const envId = reg.environment!.id.id;
+
+    triggerDemoScenario(demoClient, "sensor_fault");
+    const envFault = parseEnvironmentTelemetry(await demoClient.telemetry.getLatest(envId));
+    assert.equal(envFault.sensorFault, true);
+    assert.equal(envFault.faultDetail, "DHT22");
+    const activeFaultAlarms = await demoClient.alarms.listAlarms({ searchStatus: "ACTIVE" });
+    assert.ok(activeFaultAlarms.data.some((a) => a.type === "SENSOR_FAULT" && a.severity === "WARNING"));
+
+    triggerDemoScenario(demoClient, "normal");
+    const envCleared = parseEnvironmentTelemetry(await demoClient.telemetry.getLatest(envId));
+    assert.equal(envCleared.sensorFault, false);
+    assert.equal(envCleared.faultDetail, "OK");
+
+    const demoDiag = await demoClient.rpc.getDiagnostics(envId);
+    assert.equal(demoDiag.response.ok, true);
+    assert.equal(demoDiag.response.ntpSynced, true);
+    assert.equal(demoDiag.response.watchdogSec, 10);
+
+    const rejected = await demoClient.rpc.rebootDevice(envId, { confirm: false });
+    assert.equal(rejected.response.ok, false);
+
+    const accepted = await demoClient.rpc.rebootDevice(envId, { confirm: true });
+    assert.equal(accepted.response.ok, true);
+    assert.equal(accepted.response.rebooting, true);
+    const afterReboot = parseEnvironmentTelemetry(await demoClient.telemetry.getLatest(envId));
+    assert.ok((afterReboot.uptimeSec ?? 999) <= 2);
+    assert.equal(afterReboot.bufferedCount, 0);
+  });
+});
+
+describe("Phase 2: Assets hierarchy, City Operating Modes & Safety/Efficiency Score", () => {
+  it("resolves ThingsBoard District & Zone Assets and creates new assets", async () => {
+    const demoClient = createDemoClient({ rpcDelayMs: 0 });
+    const hierarchy = await demoClient.assets.getSmartCityHierarchy();
+    assert.equal(hierarchy.district?.name, SMART_CITY_ASSETS.district.name);
+    assert.equal(hierarchy.zones.streetlight?.name, SMART_CITY_ASSETS.zones.streetlight.name);
+    assert.equal(hierarchy.zones.parking?.name, SMART_CITY_ASSETS.zones.parking.name);
+    assert.equal(hierarchy.zones.environment?.name, SMART_CITY_ASSETS.zones.environment.name);
+
+    const created = await demoClient.assets.createAsset({
+      name: "Zone-D-Expansion",
+      type: "SmartCityZone",
+      label: "Khu D – Mở rộng",
+    });
+    assert.equal(created.name, "Zone-D-Expansion");
+    const fetched = await demoClient.assets.getAssetByName("Zone-D-Expansion");
+    assert.equal(fetched?.label, "Khu D – Mở rộng");
+    assert.equal(await demoClient.assets.getAssetByName("Does-Not-Exist"), null);
+
+    assert.equal(formatDeviceLabel("SmartCity-District-01"), "Khu đô thị HVKTMM");
+    assert.equal(formatDeviceLabel("Zone-A-Lighting"), "Khu A – Tuyến chiếu sáng");
+    assert.equal(formatCitySceneLabel("eco_night"), "Tiết kiệm đêm");
+    assert.equal(formatCitySceneLabel("emergency_evac"), "Sơ tán khẩn cấp");
+    assert.equal(formatActionLabel("peak_event"), "Bật chế độ giờ cao điểm / sự kiện");
+  });
+
+  it("applies City Operating Modes, enforces confirm on emergency_evac, persists active scene, and handles partial failures", async () => {
+    assert.equal(CITY_SCENES.length, 4);
+    const demoClient = createDemoClient({ rpcDelayMs: 0 });
+    const reg = await demoClient.devices.getSmartCityDevices();
+    const lightId = reg.streetlight!.id.id;
+    const parkId = reg.parking!.id.id;
+    const envId = reg.environment!.id.id;
+
+    // emergency_evac rejected without confirm
+    const unconfirmed = await applyCityScene(demoClient, reg, "emergency_evac");
+    assert.equal(unconfirmed.ok, false);
+    assert.equal(unconfirmed.appliedActions.length, 0);
+
+    // eco_night updates shared attributes + persists activeCityScene
+    const eco = await applyCityScene(demoClient, reg, "eco_night", { actor: "ops@hvktmm.vn" });
+    assert.equal(eco.ok, true);
+    assert.equal(eco.partial, false);
+    const lightCfg = await demoClient.devices.getAttributesRecord(lightId, "SHARED_SCOPE", [
+      "idleBrightness",
+      "activeBrightness",
+      "motionHoldSec",
+    ]);
+    assert.equal(lightCfg.idleBrightness, 15);
+    assert.equal(lightCfg.activeBrightness, 80);
+    assert.equal(lightCfg.motionHoldSec, 8);
+    const savedEco = await getActiveCityScene(demoClient, reg);
+    assert.equal(savedEco?.sceneId, "eco_night");
+    assert.equal(savedEco?.updatedBy, "ops@hvktmm.vn");
+
+    // peak_event sets manual 100% + gate open
+    const peak = await applyCityScene(demoClient, reg, "peak_event");
+    assert.equal(peak.ok, true);
+    assert.equal(parseStreetlightTelemetry(await demoClient.telemetry.getLatest(lightId)).brightness, 100);
+    assert.equal(parseParkingTelemetry(await demoClient.telemetry.getLatest(parkId)).gateOpen, true);
+
+    // emergency_evac with confirm triggers gate EMERGENCY_OPEN, light 100%, alarm TEST
+    const evac = await applyCityScene(demoClient, reg, "emergency_evac", { confirm: true });
+    assert.equal(evac.ok, true);
+    assert.equal(parseParkingTelemetry(await demoClient.telemetry.getLatest(parkId)).fsmState, "EMERGENCY_OPEN");
+    assert.equal(parseStreetlightTelemetry(await demoClient.telemetry.getLatest(lightId)).brightness, 100);
+    assert.equal(parseEnvironmentTelemetry(await demoClient.telemetry.getLatest(envId)).alarmActive, true);
+    assert.equal((await getActiveCityScene(demoClient, reg))?.sceneId, "emergency_evac");
+
+    // normal restores auto mode
+    const norm = await applyCityScene(demoClient, reg, "normal");
+    assert.equal(norm.ok, true);
+    assert.equal((await getActiveCityScene(demoClient, reg))?.sceneId, "normal");
+
+    // Partial failure resilience: one device RPC fails, others still succeed
+    const flakyClient = new ThingsBoardClient({
+      baseUrl: "https://thingsboard.cloud",
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        if (url.includes("/rpc/twoway/id-park")) {
+          return jsonResponse({ message: "Device offline" }, 504);
+        }
+        if (init?.method === "POST") {
+          return jsonResponse({ ok: true });
+        }
+        return jsonResponse({});
+      },
+    });
+    const mockReg = {
+      streetlight: { id: { entityType: "DEVICE", id: "id-light" }, name: SMART_CITY_DEVICES.streetlight.name, type: "SmartStreetlight" },
+      parking: { id: { entityType: "DEVICE", id: "id-park" }, name: SMART_CITY_DEVICES.parking.name, type: "SmartParking" },
+      environment: { id: { entityType: "DEVICE", id: "id-env" }, name: SMART_CITY_DEVICES.environment.name, type: "SmartEnvironment" },
+      all: [],
+    };
+    const partialRes = await applyCityScene(flakyClient, mockReg, "emergency_evac", { confirm: true });
+    assert.equal(partialRes.ok, false);
+    assert.equal(partialRes.partial, true);
+    assert.equal(partialRes.appliedActions.length, 2);
+    assert.equal(partialRes.failedActions.length, 1);
+  });
+
+  it("computes City Safety & Efficiency Score across healthy, warning, and critical states", () => {
+    const healthy = computeCityMetrics({
+      streetlight: { ts: 1, lux: 600, motion: false, lampOn: false, brightness: 0, mode: "AUTO", fsmState: "DAY_OFF", energySavedWh: 25 },
+      parking: { ts: 1, distanceCm: 80, occupied: false, gateOpen: false, gateAngle: 0, mode: "AUTO", fsmState: "VACANT_CLOSED" },
+      environment: { ts: 1, temperature: 29, humidity: 60, aqi: 180, waterLevelPct: 20, alarmActive: false, buzzerMuted: false, lcdPage: 0, fsmState: "NORMAL", sensorFault: false },
+      alarms: [],
+    });
+    assert.equal(healthy.safetyScore, 100);
+    assert.equal(healthy.safetyLevel, "healthy");
+    assert.equal(healthy.efficiencyPct, 85); // 100*0.7 + 50*0.3
+    assert.equal(healthy.zones.length, 3);
+    assert.ok(healthy.zones.every((z) => z.status === "healthy"));
+
+    const warning = computeCityMetrics({
+      streetlight: { ts: 1, lux: 120, motion: false, lampOn: true, brightness: 30, mode: "AUTO", fsmState: "NIGHT_IDLE", energySavedWh: 10 },
+      parking: { ts: 1, distanceCm: 15, occupied: true, gateOpen: false, gateAngle: 0, mode: "AUTO", fsmState: "OCCUPIED_CLOSED" },
+      environment: { ts: 1, temperature: 36.2, humidity: 70, aqi: 490, waterLevelPct: 60, alarmActive: false, buzzerMuted: false, lcdPage: 0, fsmState: "NORMAL", sensorFault: true },
+      alarms: [],
+    });
+    assert.equal(warning.safetyLevel, "warning");
+    assert.equal(warning.safetyScore, 64); // 100 - 15 (fault) - 8 (aqi) - 8 (flood) - 5 (temp)
+    assert.equal(warning.zones.find((z) => z.zoneKey === "environment")?.status, "warning");
+
+    const critical = computeCityMetrics({
+      streetlight: { ts: 1, lux: 80, motion: false, lampOn: true, brightness: 100, mode: "MANUAL", fsmState: "MANUAL_OVERRIDE", energySavedWh: 0 },
+      parking: { ts: 1, distanceCm: 15, occupied: true, gateOpen: true, gateAngle: 90, mode: "MANUAL", fsmState: "EMERGENCY_OPEN" },
+      environment: { ts: 1, temperature: 44, humidity: 40, aqi: 820, waterLevelPct: 22, alarmActive: true, buzzerMuted: false, lcdPage: 0, fsmState: "ALERT_SOUNDING", sensorFault: false },
+      alarms: [
+        {
+          id: { entityType: "ALARM", id: "a-crit" },
+          createdTime: 1,
+          startTs: 1,
+          type: "GAS_AQI_CRITICAL",
+          originator: { entityType: "DEVICE", id: "id-env" },
+          originatorName: SMART_CITY_DEVICES.environment.name,
+          severity: "CRITICAL",
+          status: "ACTIVE_UNACK",
+        },
+        {
+          id: { entityType: "ALARM", id: "a-maj" },
+          createdTime: 1,
+          startTs: 1,
+          type: "HIGH_TEMP",
+          originator: { entityType: "DEVICE", id: "id-env" },
+          originatorName: SMART_CITY_DEVICES.environment.name,
+          severity: "MAJOR",
+          status: "ACTIVE_UNACK",
+        },
+      ],
+    });
+    assert.equal(critical.safetyLevel, "critical");
+    assert.equal(critical.safetyScore, 45); // 100 - 35 - 20
+    assert.equal(critical.activeCriticalCount, 1);
+    assert.equal(critical.efficiencyPct, 0);
+    assert.equal(critical.zones.find((z) => z.zoneKey === "environment")?.status, "critical");
   });
 });

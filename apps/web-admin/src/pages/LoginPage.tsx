@@ -54,7 +54,7 @@ export function LoginPage() {
               SmartCity HVKTMM
             </h1>
             <p className="text-xs text-dark-on-surface-variant">
-              Cổng Quản trị Đô thị Thông minh · ThingsBoard
+              Quản trị Đô thị Thông minh
             </p>
           </div>
         </div>
@@ -111,7 +111,7 @@ export function LoginPage() {
                 onClick={() => setShowAdvanced((v) => !v)}
                 className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-light-on-surface-variant hover:text-light-on-surface"
               >
-                <span>Cấu hình nâng cao (API Base URL)</span>
+                <span>Máy chủ API</span>
                 {showAdvanced ? (
                   <ChevronUp className="h-4 w-4" />
                 ) : (
@@ -130,8 +130,7 @@ export function LoginPage() {
                     className="w-full rounded-sm border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 font-mono text-xs text-light-on-surface outline-none focus:border-light-primary"
                   />
                   <p className="mt-1.5 text-[11px] leading-relaxed text-light-on-surface-variant">
-                    Mặc định để trống để gọi qua proxy <code className="font-mono">/api</code> (tránh
-                    lỗi CORS trên trình duyệt). Chỉ nhập URL tuyệt đối nếu ThingsBoard bật CORS.
+                    Để trống để dùng proxy <code className="font-mono">/api</code>.
                   </p>
                 </div>
               )}
@@ -143,7 +142,7 @@ export function LoginPage() {
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-sm font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Đăng nhập hệ thống
+              Đăng nhập
             </button>
           </form>
 
@@ -168,7 +167,7 @@ export function LoginPage() {
               className="flex w-full items-center justify-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low px-4 py-2.5 text-sm font-medium text-light-on-surface transition-colors hover:border-light-primary hover:bg-light-surface-container disabled:opacity-60"
             >
               <Play className="h-4 w-4 text-success" />
-              Dùng thử Chế độ Demo (Không cần tài khoản)
+              Dùng thử Demo
             </button>
           </div>
         </div>

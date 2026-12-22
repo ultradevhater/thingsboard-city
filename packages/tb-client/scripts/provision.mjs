@@ -9,6 +9,7 @@ const exportsDir = path.join(repoRoot, "docs", "thingsboard-exports");
 const refPath = path.join(exportsDir, "device-config-reference.json");
 const profilesDir = path.join(exportsDir, "profiles");
 const ruleChainPath = path.join(exportsDir, "rule-chains", "smartcity-emergency-orchestration.json");
+const assetsPath = path.join(exportsDir, "assets", "smartcity-assets-hierarchy.json");
 
 const PROFILE_FILES = [
   "smart-streetlight-profile.json",
@@ -92,7 +93,21 @@ function validateLocalAssets() {
     throw new Error("Invalid rule chain JSON: expected ruleChain.name, metadata.nodes, metadata.connections.");
   }
 
-  return { ref, profiles, ruleChain };
+  if (!fs.existsSync(assetsPath)) {
+    throw new Error(`Missing assets hierarchy export: ${assetsPath}`);
+  }
+  const assets = readJson(assetsPath);
+  if (
+    !assets.district?.name ||
+    !Array.isArray(assets.zones) ||
+    assets.zones.length !== 3 ||
+    !Array.isArray(assets.relations) ||
+    assets.relations.length < 6
+  ) {
+    throw new Error("Invalid assets hierarchy JSON: expected district, 3 zones, and >= 6 relations.");
+  }
+
+  return { ref, profiles, ruleChain, assets };
 }
 
 async function listProfiles(client) {
@@ -103,6 +118,29 @@ async function listProfiles(client) {
 async function ensureProfile(client, existingMap, template) {
   const existing = existingMap.get(template.name);
   if (existing) {
+    const existingAlarms = Array.isArray(existing.profileData?.alarms)
+      ? existing.profileData.alarms
+      : [];
+    const templateAlarms = Array.isArray(template.profileData?.alarms)
+      ? template.profileData.alarms
+      : [];
+    const existingTypes = new Set(existingAlarms.map((a) => a.alarmType));
+    const missing = templateAlarms.filter((a) => !existingTypes.has(a.alarmType));
+    if (missing.length > 0) {
+      const updated = await client.request("/api/deviceProfile", {
+        method: "POST",
+        body: {
+          ...existing,
+          profileData: {
+            ...existing.profileData,
+            alarms: [...existingAlarms, ...missing],
+          },
+        },
+      });
+      existingMap.set(updated.name, updated);
+      console.log(`      [~] Updated profile alarms: ${updated.name} (+${missing.length} rules)`);
+      return updated;
+    }
     console.log(`      [OK] Profile exists : ${template.name} (${existing.id.id})`);
     return existing;
   }
@@ -158,17 +196,32 @@ async function ensureLogicalDevice(client, devSpec, profileId) {
   return device;
 }
 
-async function ensureRelation(client, fromId, toId, type) {
+async function ensureAsset(client, spec) {
+  const existing = await client.assets.getAssetByName(spec.name);
+  if (existing) {
+    console.log(`      [OK] Asset exists   : ${spec.name} (${existing.id.id})`);
+    return existing;
+  }
+  const created = await client.assets.createAsset({
+    name: spec.name,
+    type: spec.type,
+    label: spec.label,
+  });
+  console.log(`      [+] Created asset   : ${spec.name} (${created.id.id})`);
+  return created;
+}
+
+async function ensureRelation(client, fromType, fromId, toType, toId, type) {
   await client.request("/api/relation", {
     method: "POST",
     body: {
-      from: { entityType: "DEVICE", id: fromId },
-      to: { entityType: "DEVICE", id: toId },
+      from: { entityType: fromType, id: fromId },
+      to: { entityType: toType, id: toId },
       type,
       typeGroup: "COMMON",
     },
   });
-  console.log(`      [=] Relation ensured: ${type}`);
+  console.log(`      [=] Relation ensured: ${type} (${fromType} -> ${toType})`);
 }
 
 async function ensureEmergencyRuleChain(client, template) {
@@ -196,7 +249,7 @@ async function ensureEmergencyRuleChain(client, template) {
 }
 
 async function main() {
-  const { ref, profiles, ruleChain } = validateLocalAssets();
+  const { ref, profiles, ruleChain, assets } = validateLocalAssets();
 
   if (dryRun) {
     console.log("Dry-run validation passed.");
@@ -204,6 +257,7 @@ async function main() {
     console.log(`Profiles  : ${Array.from(profiles.keys()).join(", ")}`);
     console.log(`Devices   : ${ref.devices.map((d) => `${d.name} (${d.deviceProfile})`).join(", ")}`);
     console.log(`RuleChain : ${ruleChain.ruleChain.name} (${ruleChain.metadata.nodes.length} nodes, ${ruleChain.metadata.connections.length} links)`);
+    console.log(`Assets    : ${assets.district.name} -> ${assets.zones.map((z) => z.name).join(", ")} (${assets.relations.length} Contains relations)`);
     return;
   }
 
@@ -219,12 +273,12 @@ async function main() {
 
   const client = new ThingsBoardClient({ baseUrl });
 
-  console.log(`[1/5] Logging into ${baseUrl} as ${username}...`);
+  console.log(`[1/6] Logging into ${baseUrl} as ${username}...`);
   await client.login(username, password);
   const user = await client.getCurrentUser();
   console.log(`      Authenticated: ${user.email} (${user.authority})`);
 
-  console.log("[2/5] Ensuring Device Profiles & Alarm Rules...");
+  console.log("[2/6] Ensuring Device Profiles & Alarm Rules...");
   const existingProfiles = await listProfiles(client);
   const profileMap = new Map(existingProfiles.map((p) => [p.name, p]));
   const profileIdByName = new Map();
@@ -234,7 +288,7 @@ async function main() {
     profileIdByName.set(name, ensured.id);
   }
 
-  console.log("[3/5] Ensuring Gateway Device & Access Token...");
+  console.log("[3/6] Ensuring Gateway Device & Access Token...");
   const gw = await ensureGateway(client, ref.mqtt.gatewayDevice.name);
   const creds = await client.devices.getDeviceCredentials(gw.id.id);
   const gwToken = creds.credentialsId;
@@ -244,7 +298,7 @@ async function main() {
     }`
   );
 
-  console.log("[4/5] Ensuring 3 Logical Devices & Default Attributes...");
+  console.log("[4/6] Ensuring 3 Logical Devices & Default Attributes...");
   const devicesByName = new Map();
   for (const devSpec of ref.devices) {
     const profileId = profileIdByName.get(devSpec.deviceProfile);
@@ -252,17 +306,33 @@ async function main() {
     devicesByName.set(devSpec.name, dev);
   }
 
-  console.log("[5/5] Ensuring Cross-Device Relations & Emergency Rule Chain...");
+  console.log("[5/6] Ensuring Cross-Device Relations & Emergency Rule Chain...");
   const envDev = devicesByName.get("Smart-Environment-01");
   const parkDev = devicesByName.get("Smart-Parking-01");
   const lightDev = devicesByName.get("Smart-Streetlight-01");
   if (envDev && parkDev) {
-    await ensureRelation(client, envDev.id.id, parkDev.id.id, "EvacuateGate");
+    await ensureRelation(client, "DEVICE", envDev.id.id, "DEVICE", parkDev.id.id, "EvacuateGate");
   }
   if (envDev && lightDev) {
-    await ensureRelation(client, envDev.id.id, lightDev.id.id, "EvacuateLight");
+    await ensureRelation(client, "DEVICE", envDev.id.id, "DEVICE", lightDev.id.id, "EvacuateLight");
   }
   await ensureEmergencyRuleChain(client, ruleChain);
+
+  console.log("[6/6] Ensuring City District & Zone Assets + Relations...");
+  const assetsByName = new Map();
+  const district = await ensureAsset(client, assets.district);
+  assetsByName.set(district.name, district);
+  for (const zoneSpec of assets.zones) {
+    const zoneAsset = await ensureAsset(client, zoneSpec);
+    assetsByName.set(zoneAsset.name, zoneAsset);
+  }
+  for (const rel of assets.relations) {
+    const fromEntity = rel.fromType === "ASSET" ? assetsByName.get(rel.fromName) : devicesByName.get(rel.fromName);
+    const toEntity = rel.toType === "ASSET" ? assetsByName.get(rel.toName) : devicesByName.get(rel.toName);
+    if (fromEntity && toEntity) {
+      await ensureRelation(client, rel.fromType, fromEntity.id.id, rel.toType, toEntity.id.id, rel.type);
+    }
+  }
 
   console.log("\nProvisioning completed successfully.");
   console.log("Next step: paste the Gateway Access Token into TB_GATEWAY_TOKEN in firmware/smartcity_hub/sketch.ino.");

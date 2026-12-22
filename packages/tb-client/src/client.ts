@@ -1,4 +1,5 @@
 import { AlarmsApi } from "./alarms.js";
+import { AssetsApi } from "./assets.js";
 import { DevicesApi } from "./devices.js";
 import { RpcApi } from "./rpc.js";
 import { TelemetryApi } from "./telemetry.js";
@@ -75,6 +76,7 @@ export class ThingsBoardClient {
   public readonly wsUrl: string | null;
   public readonly defaultTimeoutMs: number;
   public readonly devices: DevicesApi;
+  public readonly assets: AssetsApi;
   public readonly telemetry: TelemetryApi;
   public readonly rpc: RpcApi;
   public readonly alarms: AlarmsApi;
@@ -95,6 +97,7 @@ export class ThingsBoardClient {
     this.onAuthExpired = options.onAuthExpired;
 
     this.devices = new DevicesApi(this);
+    this.assets = new AssetsApi(this);
     this.telemetry = new TelemetryApi(this, () => this.wsCtor);
     this.rpc = new RpcApi(this);
     this.alarms = new AlarmsApi(this);

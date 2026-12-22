@@ -214,6 +214,72 @@
         "propagateToOwner": false,
         "propagateToTenant": false,
         "propagateRelationTypes": []
+      },
+      {
+        "id": "sc-env-sensor-fault",
+        "alarmType": "SENSOR_FAULT",
+        "createRules": {
+          "WARNING": {
+            "condition": {
+              "condition": [
+                {
+                  "key": {
+                    "type": "TIME_SERIES",
+                    "key": "sensorFault"
+                  },
+                  "valueType": "BOOLEAN",
+                  "value": null,
+                  "predicate": {
+                    "operation": "EQUAL",
+                    "value": {
+                      "defaultValue": true,
+                      "userValue": null,
+                      "dynamicValue": null
+                    },
+                    "type": "BOOLEAN"
+                  }
+                }
+              ],
+              "spec": {
+                "type": "SIMPLE"
+              }
+            },
+            "schedule": null,
+            "alarmDetails": "Hardware sensor fault detected (DHT22 or HC-SR04)."
+          }
+        },
+        "clearRule": {
+          "condition": {
+            "condition": [
+              {
+                "key": {
+                  "type": "TIME_SERIES",
+                  "key": "sensorFault"
+                },
+                "valueType": "BOOLEAN",
+                "value": null,
+                "predicate": {
+                  "operation": "EQUAL",
+                  "value": {
+                    "defaultValue": false,
+                    "userValue": null,
+                    "dynamicValue": null
+                  },
+                  "type": "BOOLEAN"
+                }
+              }
+            ],
+            "spec": {
+              "type": "SIMPLE"
+            }
+          },
+          "schedule": null,
+          "alarmDetails": "All hardware sensors recovered."
+        },
+        "propagate": false,
+        "propagateToOwner": false,
+        "propagateToTenant": false,
+        "propagateRelationTypes": []
       }
     ]
   }

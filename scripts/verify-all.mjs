@@ -121,15 +121,32 @@ runCheck("1. Wokwi & Firmware Static Validation", () => {
   const delayMatches = sketch.match(/\bdelay\s*\(/g) ?? [];
   assert(delayMatches.length === 0, `Found ${delayMatches.length} blocking delay() call(s) in sketch.ino`);
 
-  // Assert NVS persistence, Watchdog timer, and Gateway Health telemetry
+  // Assert NVS persistence, Watchdog timer, NTP ring buffer, KPIs, faults, OTA metadata, and Gateway Health telemetry
   assert(sketchRaw.includes("#include <Preferences.h>"), "sketch.ino missing NVS #include <Preferences.h>");
   assert(sketchRaw.includes("#include <esp_task_wdt.h>"), "sketch.ino missing Watchdog #include <esp_task_wdt.h>");
+  assert(sketchRaw.includes("#include <time.h>"), "sketch.ino missing NTP #include <time.h>");
   assert(sketchRaw.includes("esp_task_wdt_reset()"), "sketch.ino loop() must call esp_task_wdt_reset()");
-  for (const key of ["wifiRssi", "uptimeSec", "freeHeapKb", "mqttReconnects"]) {
-    assert(sketchRaw.includes(`"${key}"`), `sketch.ino missing gateway health telemetry key "${key}"`);
+  assert(sketchRaw.includes("OFFLINE_BUF_CAP"), "sketch.ino missing offline ring buffer OFFLINE_BUF_CAP");
+  for (const key of [
+    "wifiRssi",
+    "uptimeSec",
+    "freeHeapKb",
+    "mqttReconnects",
+    "powerWatts",
+    "energySavedWh",
+    "dailyVehicles",
+    "avgDwellSec",
+    "bufferedCount",
+    "sensorFault",
+    "faultDetail",
+    "fw_version",
+    "getDiagnostics",
+    "rebootDevice",
+  ]) {
+    assert(sketchRaw.includes(`"${key}"`), `sketch.ino missing v1.2 key/method "${key}"`);
   }
 
-  console.log(`   Verified ${pinMatches.length} unique ESP32 pins, ADC1 safety, NVS/WDT, health keys, and 0 blocking delay() calls.`);
+  console.log(`   Verified ${pinMatches.length} unique ESP32 pins, ADC1 safety, NVS/WDT/NTP buffer, KPIs, faults, RPCs, and 0 blocking delay() calls.`);
 });
 
 // 2. ThingsBoard Export JSON validation
@@ -154,6 +171,12 @@ runCheck("2. ThingsBoard Export JSON Validation", () => {
     assert(profileNames.has(dev.deviceProfile), `Missing profile export for ${dev.deviceProfile}`);
   }
 
+  const envProfile = readJson("docs/thingsboard-exports/profiles/smart-environment-profile.json");
+  assert(
+    envProfile.profileData?.alarms?.some((a) => a.alarmType === "SENSOR_FAULT"),
+    "smart-environment-profile.json missing SENSOR_FAULT alarm rule"
+  );
+
   const dash = readJson("docs/thingsboard-exports/dashboards/smartcity-overview-dashboard.json");
   assert(typeof dash.title === "string" && dash.title.length > 0, "Dashboard missing title");
   assert(
@@ -170,7 +193,21 @@ runCheck("2. ThingsBoard Export JSON Validation", () => {
   for (const token of ["TbChangeOriginatorNode", "TbSendRPCRequestNode", "EvacuateGate", "EvacuateLight"]) {
     assert(rcRaw.includes(token), `Rule Chain missing expected token: ${token}`);
   }
-  console.log("   Verified reference config, 3 device profiles with alarms, overview dashboard, and emergency Rule Chain.");
+
+  const assetsPath = "docs/thingsboard-exports/assets/smartcity-assets-hierarchy.json";
+  const assets = readJson(assetsPath);
+  assert(assets.district?.name === "SmartCity-District-01", "Assets hierarchy missing root SmartCity-District-01");
+  assert(Array.isArray(assets.zones) && assets.zones.length === 3, "Assets hierarchy expected 3 zones");
+  assert(Array.isArray(assets.relations) && assets.relations.length === 6, "Assets hierarchy expected 6 Contains relations");
+  const deviceNames = new Set(ref.devices.map((d) => d.name));
+  for (const zone of assets.zones) {
+    assert(deviceNames.has(zone.deviceName), `Zone ${zone.name} references unknown device ${zone.deviceName}`);
+  }
+  assert(
+    assets.relations.every((r) => r.type === "Contains"),
+    "All hierarchy relations must use type 'Contains'"
+  );
+  console.log("   Verified reference config, 3 device profiles with alarms, overview dashboard, emergency Rule Chain, and asset hierarchy.");
 });
 
 // 3. Shared SDK

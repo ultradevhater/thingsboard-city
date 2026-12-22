@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { CheckCircle2, Download, Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { formatAlarmTypeLabel, formatDeviceLabel, type TbAlarm } from "@smartcity/tb-client";
 import { NoticeBanner, SegmentedControl, SurfaceCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useSmartCityData } from "../hooks/useSmartCityData";
+import { downloadCsv, formatCsvFilename } from "../lib/csv";
 import { ALARM_STATUS_META, SEVERITY_META, formatDateTime } from "../lib/tb";
 
 type FilterStatus = "ACTIVE" | "UNACK" | "ANY" | "CLEARED";
 
 const FILTERS: Array<{ id: FilterStatus; label: string }> = [
-  { id: "ACTIVE", label: "Đang hoạt động" },
-  { id: "UNACK", label: "Chưa xác nhận" },
+  { id: "ACTIVE", label: "Đang mở" },
+  { id: "UNACK", label: "Chưa XN" },
   { id: "ANY", label: "Tất cả" },
   { id: "CLEARED", label: "Đã xóa" },
 ];
@@ -68,17 +69,36 @@ export function AlarmsPage() {
     }
   };
 
+  const handleExportCsv = () => {
+    const rows = alarms.map((alarm) => {
+      const sev = SEVERITY_META[alarm.severity] ?? SEVERITY_META.INDETERMINATE;
+      const st = ALARM_STATUS_META[alarm.status];
+      const detailMsg =
+        alarm.details && typeof alarm.details.message === "string"
+          ? alarm.details.message
+          : "";
+      return [
+        sev.label,
+        formatAlarmTypeLabel(alarm.type),
+        formatDeviceLabel(alarm.originatorName),
+        st ? st.label : alarm.status,
+        formatDateTime(alarm.createdTime),
+        detailMsg,
+      ];
+    });
+    downloadCsv(
+      formatCsvFilename(`smartcity-alarms-${filter.toLowerCase()}`),
+      ["Mức độ", "Loại cảnh báo", "Thiết bị nguồn", "Trạng thái", "Thời điểm tạo", "Chi tiết"],
+      rows
+    );
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
-            Cảnh báo hệ thống
-          </h1>
-          <p className="mt-1 text-sm text-light-on-surface-variant">
-            Xác nhận và xử lý các cảnh báo phát sinh trong hệ thống đô thị thông minh
-          </p>
-        </div>
+        <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
+          Cảnh báo
+        </h1>
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
             ariaLabel="Lọc trạng thái cảnh báo"
@@ -86,6 +106,15 @@ export function AlarmsPage() {
             value={filter}
             onChange={setFilter}
           />
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={loading || alarms.length === 0}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 text-xs font-medium text-light-on-surface transition-colors hover:bg-light-surface-container-low disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Xuất CSV
+          </button>
           <button
             type="button"
             onClick={load}
@@ -104,10 +133,7 @@ export function AlarmsPage() {
         {alarms.length === 0 && !loading ? (
           <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
             <CheckCircle2 className="h-9 w-9 text-success" />
-            <p className="mt-2.5 text-sm font-semibold text-light-on-surface">Không có cảnh báo phù hợp</p>
-            <p className="mt-0.5 text-xs text-light-on-surface-variant">
-              Thay đổi bộ lọc phía trên để xem các cảnh báo khác.
-            </p>
+            <p className="mt-2.5 text-sm font-semibold text-light-on-surface">Không có cảnh báo.</p>
           </div>
         ) : (
           <div className="overflow-x-auto">

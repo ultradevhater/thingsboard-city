@@ -3,7 +3,16 @@ export const SMART_CITY_DEVICES = {
     name: "Smart-Streetlight-01",
     type: "SmartStreetlight",
     displayName: "Đèn đường thông minh A1",
-    telemetryKeys: ["lux", "motion", "lampOn", "brightness", "mode", "fsmState"] as const,
+    telemetryKeys: [
+      "lux",
+      "motion",
+      "lampOn",
+      "brightness",
+      "mode",
+      "fsmState",
+      "powerWatts",
+      "energySavedWh",
+    ] as const,
     defaultConfig: {
       luxThreshold: 400,
       idleBrightness: 30,
@@ -15,7 +24,16 @@ export const SMART_CITY_DEVICES = {
     name: "Smart-Parking-01",
     type: "SmartParking",
     displayName: "Bãi đỗ xe Cổng 1",
-    telemetryKeys: ["distanceCm", "occupied", "gateOpen", "gateAngle", "mode", "fsmState"] as const,
+    telemetryKeys: [
+      "distanceCm",
+      "occupied",
+      "gateOpen",
+      "gateAngle",
+      "mode",
+      "fsmState",
+      "dailyVehicles",
+      "avgDwellSec",
+    ] as const,
     defaultConfig: {
       occupiedDistanceCm: 25,
       gateAutoCloseSec: 5,
@@ -38,11 +56,42 @@ export const SMART_CITY_DEVICES = {
       "uptimeSec",
       "freeHeapKb",
       "mqttReconnects",
+      "bufferedCount",
+      "sensorFault",
+      "faultDetail",
     ] as const,
     defaultConfig: {
       tempAlarmThreshold: 38.0,
       aqiAlarmThreshold: 600,
       floodAlarmThreshold: 75,
+    },
+  },
+} as const;
+
+export const SMART_CITY_ASSETS = {
+  district: {
+    name: "SmartCity-District-01",
+    type: "SmartCityDistrict",
+    label: "Khu đô thị HVKTMM",
+  },
+  zones: {
+    streetlight: {
+      name: "Zone-A-Lighting",
+      type: "SmartCityZone",
+      label: "Khu A – Tuyến chiếu sáng",
+      deviceName: SMART_CITY_DEVICES.streetlight.name,
+    },
+    parking: {
+      name: "Zone-B-Parking",
+      type: "SmartCityZone",
+      label: "Khu B – Bãi đỗ xe thông minh",
+      deviceName: SMART_CITY_DEVICES.parking.name,
+    },
+    environment: {
+      name: "Zone-C-Environment",
+      type: "SmartCityZone",
+      label: "Khu C – Trạm môi trường & ngập lụt",
+      deviceName: SMART_CITY_DEVICES.environment.name,
     },
   },
 } as const;
@@ -86,6 +135,84 @@ export interface TbDevice {
   label?: string;
   deviceProfileId?: TbEntityId;
   additionalInfo?: Record<string, unknown>;
+}
+
+export interface TbAsset {
+  id: TbEntityId;
+  createdTime?: number;
+  tenantId?: TbEntityId;
+  customerId?: TbEntityId;
+  name: string;
+  type: string;
+  label?: string;
+  additionalInfo?: Record<string, unknown>;
+}
+
+export interface SmartCityAssetHierarchy {
+  district: TbAsset | null;
+  zones: {
+    streetlight: TbAsset | null;
+    parking: TbAsset | null;
+    environment: TbAsset | null;
+  };
+  all: TbAsset[];
+}
+
+export type CitySceneId = "normal" | "eco_night" | "peak_event" | "emergency_evac";
+
+export interface CitySceneMeta {
+  id: CitySceneId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  tone: "normal" | "eco" | "warning" | "critical";
+  requiresConfirm: boolean;
+}
+
+export interface CitySceneState {
+  sceneId: CitySceneId;
+  updatedAt?: number;
+  updatedBy?: string;
+}
+
+export interface ApplyCitySceneOptions {
+  confirm?: boolean;
+  actor?: string;
+}
+
+export interface ApplyCitySceneResult {
+  ok: boolean;
+  partial: boolean;
+  scene: CitySceneId;
+  appliedActions: string[];
+  failedActions: string[];
+  summary: string;
+}
+
+export type ZoneHealthStatus = "healthy" | "warning" | "critical";
+
+export interface ZoneHealth {
+  zoneKey: "streetlight" | "parking" | "environment";
+  zoneName: string;
+  label: string;
+  deviceName: string;
+  status: ZoneHealthStatus;
+  statusLabel: string;
+  detail: string;
+  activeAlarmCount: number;
+}
+
+export interface CityMetricsSummary {
+  safetyScore: number;
+  safetyLevel: ZoneHealthStatus;
+  safetyLabel: string;
+  efficiencyPct: number;
+  energySavedWh: number;
+  activeCriticalCount: number;
+  activeAlarmCount: number;
+  sensorFaultActive: boolean;
+  zones: ZoneHealth[];
+  deductions: string[];
 }
 
 export interface TbDeviceCredentials {
@@ -156,6 +283,8 @@ export interface StreetlightTelemetry {
   brightness: number;
   mode: OperatingMode;
   fsmState: string;
+  powerWatts?: number;
+  energySavedWh?: number;
 }
 
 export interface ParkingTelemetry {
@@ -166,6 +295,8 @@ export interface ParkingTelemetry {
   gateAngle: number;
   mode: OperatingMode;
   fsmState: string;
+  dailyVehicles?: number;
+  avgDwellSec?: number;
 }
 
 export interface EnvironmentTelemetry {
@@ -182,6 +313,9 @@ export interface EnvironmentTelemetry {
   uptimeSec?: number;
   freeHeapKb?: number;
   mqttReconnects?: number;
+  bufferedCount?: number;
+  sensorFault?: boolean;
+  faultDetail?: string;
 }
 
 export interface StreetlightConfig {
@@ -262,6 +396,37 @@ export interface SetLcdPageParams {
 export interface SetLcdPageResponse {
   ok: boolean;
   page?: number;
+  error?: string;
+}
+
+export interface DiagnosticsResponse {
+  ok: boolean;
+  firmwareVersion?: string;
+  fwTitle?: string;
+  uptimeSec?: number;
+  wifiRssi?: number;
+  freeHeapKb?: number;
+  mqttReconnects?: number;
+  nvsPersisted?: boolean;
+  watchdogSec?: number;
+  ntpSynced?: boolean;
+  bufferedCount?: number;
+  sensorFault?: boolean;
+  faultDetail?: string;
+  energySavedWh?: number;
+  dailyVehicles?: number;
+  avgDwellSec?: number;
+  error?: string;
+}
+
+export interface RebootDeviceParams {
+  confirm: boolean;
+}
+
+export interface RebootDeviceResponse {
+  ok: boolean;
+  rebooting?: boolean;
+  delayMs?: number;
   error?: string;
 }
 

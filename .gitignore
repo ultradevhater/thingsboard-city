@@ -26,6 +26,9 @@ ios/
 .env.*.local
 firmware/smartcity_hub/secrets.h
 
+# Netlify
+.netlify/
+
 # OS / IDE
 .DS_Store
 Thumbs.db

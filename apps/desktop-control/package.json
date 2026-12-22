@@ -12,7 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "build": "npm run build:electron && npm run build:renderer",
     "dev": "npm run build:electron && node ./scripts/dev.mjs",
-    "package:win": "npm run build && electron-builder --win portable"
+    "package:win": "node ./scripts/generate-icon.mjs && npm run build && electron-builder --win portable"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
@@ -43,11 +43,14 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "build/icon.png",
+      "build/icon.ico",
       "!node_modules/**/*"
     ],
     "asar": true,
     "npmRebuild": false,
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "portable"
       ],

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -7,6 +7,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  Vibration,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -18,6 +19,8 @@ import {
 } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
+  formatAlarmTypeLabel,
+  formatDeviceLabel,
   parseEnvironmentTelemetry,
   parseParkingTelemetry,
   parseStreetlightTelemetry,
@@ -28,6 +31,23 @@ import {
   type TbUser,
   type ThingsBoardClient,
 } from "@smartcity/tb-client";
+
+const SEVERITY_RANK: Record<string, number> = {
+  CRITICAL: 4,
+  MAJOR: 3,
+  WARNING: 2,
+  MINOR: 1,
+  INDETERMINATE: 0,
+};
+
+function pickTopAlarm(alarms: TbAlarm[]): TbAlarm | null {
+  if (alarms.length === 0) return null;
+  return [...alarms].sort((a, b) => {
+    const diff = (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0);
+    if (diff !== 0) return diff;
+    return b.createdTime - a.createdTime;
+  })[0];
+}
 import { StatusBadge } from "./src/components/StatusBadge";
 import { createMobileTbClient, loadSavedHost } from "./src/lib/storage";
 import { mergeTelemetry } from "./src/lib/format";
@@ -35,7 +55,11 @@ import { LoginScreen } from "./src/screens/LoginScreen";
 import { FieldDashboardScreen } from "./src/screens/FieldDashboardScreen";
 import { AlertsScreen } from "./src/screens/AlertsScreen";
 import { useAppTheme, TOUCH_TARGET_MIN, type AppTheme } from "./src/theme";
-import { triggerImpactHaptic, triggerSelectionHaptic } from "./src/lib/haptics";
+import {
+  triggerCriticalAlertHaptic,
+  triggerImpactHaptic,
+  triggerSelectionHaptic,
+} from "./src/lib/haptics";
 
 type TabKey = "all" | "control" | "alerts";
 
@@ -84,6 +108,36 @@ function MobileAppInner() {
   const [activeAlarms, setActiveAlarms] = useState<TbAlarm[]>([]);
   const [transport, setTransport] = useState<LiveTransportMode>("disconnected");
   const [refreshing, setRefreshing] = useState(false);
+  const [patrolVibration, setPatrolVibration] = useState(true);
+  const [dismissedAlarmId, setDismissedAlarmId] = useState<string | null>(null);
+  const [ackingTop, setAckingTop] = useState(false);
+
+  const seenCriticalRef = useRef<Set<string>>(new Set());
+  const alarmsInitRef = useRef(false);
+
+  const topAlarm = useMemo(() => pickTopAlarm(activeAlarms), [activeAlarms]);
+
+  useEffect(() => {
+    if (topAlarm && dismissedAlarmId && topAlarm.id.id !== dismissedAlarmId) {
+      setDismissedAlarmId(null);
+    }
+    if (!topAlarm && dismissedAlarmId) {
+      setDismissedAlarmId(null);
+    }
+  }, [topAlarm, dismissedAlarmId]);
+
+  const handleAckTopAlarm = async () => {
+    if (!client || !topAlarm) return;
+    triggerImpactHaptic(false);
+    setAckingTop(true);
+    try {
+      await client.alarms.ackAlarm(topAlarm.id.id);
+      await refreshAlarms();
+      setDismissedAlarmId(topAlarm.id.id);
+    } finally {
+      setAckingTop(false);
+    }
+  };
 
   // Respect system Reduce Motion preference
   useEffect(() => {
@@ -265,6 +319,30 @@ function MobileAppInner() {
       : null;
   }, [rawTelemetry, registry.environment?.id.id]);
 
+  // Patrol critical alarm vibration + haptic notification
+  useEffect(() => {
+    const criticals = activeAlarms.filter((a) => a.severity === "CRITICAL");
+    if (!alarmsInitRef.current) {
+      if (criticals.length > 0 || registry.environment) {
+        for (const a of criticals) seenCriticalRef.current.add(a.id.id);
+        alarmsInitRef.current = true;
+      }
+      return;
+    }
+    const newlyCritical = criticals.filter((a) => !seenCriticalRef.current.has(a.id.id));
+    if (newlyCritical.length > 0) {
+      for (const a of newlyCritical) seenCriticalRef.current.add(a.id.id);
+      if (patrolVibration) {
+        triggerCriticalAlertHaptic();
+        try {
+          Vibration.vibrate(reduceMotion ? 120 : [0, 250, 150, 250]);
+        } catch {
+          // Ignore devices without vibration motor
+        }
+      }
+    }
+  }, [activeAlarms, patrolVibration, reduceMotion, registry.environment]);
+
   const confirmLogout = () => {
     Alert.alert("Đăng xuất", "Bạn muốn đăng xuất khỏi SmartCity HVKTMM?", [
       { text: "Hủy", style: "cancel" },
@@ -358,7 +436,6 @@ function MobileAppInner() {
       >
         <View style={styles.headerTopRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.headerRole}>Kỹ thuật viên hiện trường</Text>
             <Text style={styles.headerTitle} numberOfLines={1}>
               SmartCity HVKTMM
             </Text>
@@ -366,6 +443,31 @@ function MobileAppInner() {
 
           <View style={styles.headerRight}>
             <StatusBadge label={badgeLabel} tone={badgeTone} dot compact />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                patrolVibration ? "Tắt rung cảnh báo tuần tra" : "Bật rung cảnh báo tuần tra"
+              }
+              accessibilityState={{ selected: patrolVibration }}
+              onPress={() => {
+                triggerSelectionHaptic();
+                setPatrolVibration((v) => !v);
+              }}
+              android_ripple={{ color: t.colors.ripple }}
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
+            >
+              <Ionicons
+                name={patrolVibration ? "notifications-outline" : "notifications-off-outline"}
+                size={19}
+                color={
+                  patrolVibration
+                    ? t.isDark
+                      ? t.colors.inversePrimary
+                      : t.colors.primary
+                    : t.colors.muted
+                }
+              />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Làm mới dữ liệu"
@@ -406,6 +508,59 @@ function MobileAppInner() {
           </View>
         </View>
       </View>
+
+      {/* High-Contrast Global Top Alert Notification Bar */}
+      {topAlarm && topAlarm.id.id !== dismissedAlarmId && (
+        <View
+          accessibilityRole="alert"
+          style={[
+            styles.topAlertBar,
+            topAlarm.severity === "CRITICAL"
+              ? styles.topAlertCritical
+              : styles.topAlertWarning,
+            {
+              paddingLeft: Math.max(14, insets.left),
+              paddingRight: Math.max(10, insets.right),
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Xem cảnh báo: ${formatAlarmTypeLabel(topAlarm.type)}`}
+            onPress={() => setTab("alerts")}
+            style={styles.topAlertLeft}
+          >
+            <Ionicons name="warning" size={18} color={t.colors.white} />
+            <Text style={styles.topAlertText} numberOfLines={1}>
+              {topAlarm.severity === "CRITICAL" ? "KHẨN CẤP · " : ""}
+              {formatAlarmTypeLabel(topAlarm.type)} · {formatDeviceLabel(topAlarm.originatorName)}
+              {activeAlarms.length > 1 ? ` (+${activeAlarms.length - 1})` : ""}
+            </Text>
+          </Pressable>
+          <View style={styles.topAlertActions}>
+            {topAlarm.status === "ACTIVE_UNACK" && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Xác nhận cảnh báo"
+                disabled={ackingTop}
+                onPress={() => void handleAckTopAlarm()}
+                android_ripple={{ color: t.colors.ripple }}
+                style={({ pressed }) => [styles.topAlertAckBtn, pressed && styles.iconBtnPressed]}
+              >
+                <Text style={styles.topAlertAckText}>Xác nhận</Text>
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ẩn thông báo cảnh báo"
+              onPress={() => setDismissedAlarmId(topAlarm.id.id)}
+              style={styles.topAlertCloseBtn}
+            >
+              <Ionicons name="close" size={18} color={t.colors.white} />
+            </Pressable>
+          </View>
+        </View>
+      )}
 
       {/* Main Shell: Left Rail on Tablet / Vertical Stack on Phone */}
       <View style={[styles.mainRow, { paddingBottom: isTablet ? insets.bottom : 0 }]}>
@@ -744,6 +899,56 @@ function createStyles(t: AppTheme) {
     },
     navBadgeTextActive: {
       color: t.colors.primary,
+    },
+    topAlertBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      paddingVertical: 8,
+    },
+    topAlertCritical: {
+      backgroundColor: t.colors.danger,
+    },
+    topAlertWarning: {
+      backgroundColor: t.colors.amber,
+    },
+    topAlertLeft: {
+      flex: 1,
+      minHeight: TOUCH_TARGET_MIN - 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    topAlertText: {
+      flex: 1,
+      fontSize: 12.5,
+      fontWeight: "700",
+      color: t.colors.white,
+    },
+    topAlertActions: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+    },
+    topAlertAckBtn: {
+      minHeight: 36,
+      paddingHorizontal: 10,
+      borderRadius: t.radius.sm,
+      backgroundColor: t.colors.white,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    topAlertAckText: {
+      fontSize: 12,
+      fontWeight: "700",
+      color: t.colors.obsidian,
+    },
+    topAlertCloseBtn: {
+      width: 36,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
     },
   });
 }

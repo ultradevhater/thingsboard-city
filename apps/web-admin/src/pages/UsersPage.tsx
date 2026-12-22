@@ -50,9 +50,6 @@ export function UsersPage() {
         <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
           Người dùng
         </h1>
-        <p className="mt-1 text-sm text-light-on-surface-variant">
-          Thông tin tài khoản hiện tại, khách hàng và danh sách người vận hành ThingsBoard
-        </p>
       </div>
 
       {/* Obsidian Profile Card */}
@@ -108,12 +105,12 @@ export function UsersPage() {
             <div className="flex items-center gap-2 border-b border-light-outline-variant px-5 py-3.5">
               <Building2 className="h-4 w-4 text-light-primary" />
               <h3 className="text-sm font-semibold text-light-on-surface">
-                Danh sách Khách hàng ({customers.length})
+                Khách hàng ({customers.length})
               </h3>
             </div>
             {customers.length === 0 ? (
               <p className="px-5 py-8 text-center text-xs text-light-on-surface-variant">
-                Chưa có khách hàng (Customer) nào được tạo.
+                Không có dữ liệu.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -145,12 +142,12 @@ export function UsersPage() {
             <div className="flex items-center gap-2 border-b border-light-outline-variant px-5 py-3.5">
               <Users className="h-4 w-4 text-light-primary" />
               <h3 className="text-sm font-semibold text-light-on-surface">
-                Danh sách Người dùng ({users.length})
+                Người dùng ({users.length})
               </h3>
             </div>
             {users.length === 0 ? (
               <p className="px-5 py-8 text-center text-xs text-light-on-surface-variant">
-                Chưa có người dùng nào khác.
+                Không có dữ liệu.
               </p>
             ) : (
               <div className="overflow-x-auto">

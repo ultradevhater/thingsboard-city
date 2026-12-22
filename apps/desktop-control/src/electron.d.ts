@@ -20,6 +20,16 @@ export interface DesktopApi {
     content: string
   ) => Promise<{ canceled: boolean; filePath?: string }>;
   getInfo: () => Promise<{ version: string; platform: string; isPackaged: boolean }>;
+  notify?: (payload: {
+    title: string;
+    body: string;
+    urgency?: "normal" | "critical";
+  }) => Promise<{ shown: boolean }>;
+  updateTray?: (payload: {
+    activeCount: number;
+    criticalCount: number;
+  }) => Promise<{ updated: boolean }>;
+  onTrayAction?: (handler: (action: "mute_alarm" | "refresh") => void) => () => void;
 }
 
 declare global {

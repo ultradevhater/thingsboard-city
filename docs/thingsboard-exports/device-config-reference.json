@@ -32,7 +32,16 @@
         "activeBrightness": 100,
         "motionHoldSec": 10
       },
-      "telemetryKeys": ["lux", "motion", "lampOn", "brightness", "mode", "fsmState"],
+      "telemetryKeys": [
+        "lux",
+        "motion",
+        "lampOn",
+        "brightness",
+        "mode",
+        "fsmState",
+        "powerWatts",
+        "energySavedWh"
+      ],
       "alarmRules": [
         {
           "alarmType": "HIGH_POWER_MANUAL",
@@ -74,7 +83,16 @@
         "occupiedDistanceCm": 25,
         "gateAutoCloseSec": 5
       },
-      "telemetryKeys": ["distanceCm", "occupied", "gateOpen", "gateAngle", "mode", "fsmState"],
+      "telemetryKeys": [
+        "distanceCm",
+        "occupied",
+        "gateOpen",
+        "gateAngle",
+        "mode",
+        "fsmState",
+        "dailyVehicles",
+        "avgDwellSec"
+      ],
       "alarmRules": [
         {
           "alarmType": "PARKING_FULL",
@@ -128,7 +146,14 @@
         "alarmActive",
         "buzzerMuted",
         "lcdPage",
-        "fsmState"
+        "fsmState",
+        "wifiRssi",
+        "uptimeSec",
+        "freeHeapKb",
+        "mqttReconnects",
+        "bufferedCount",
+        "sensorFault",
+        "faultDetail"
       ],
       "alarmRules": [
         {
@@ -148,6 +173,12 @@
           "severity": "CRITICAL",
           "createCondition": { "key": "waterLevelPct > 75" },
           "clearCondition": { "key": "waterLevelPct <= 70" }
+        },
+        {
+          "alarmType": "SENSOR_FAULT",
+          "severity": "WARNING",
+          "createCondition": { "key": "sensorFault == true" },
+          "clearCondition": { "key": "sensorFault == false" }
         }
       ],
       "sampleRpcCommands": [
@@ -170,6 +201,14 @@
         {
           "method": "getState",
           "params": {}
+        },
+        {
+          "method": "getDiagnostics",
+          "params": {}
+        },
+        {
+          "method": "rebootDevice",
+          "params": { "confirm": true }
         }
       ]
     }

@@ -47,7 +47,7 @@ export function LoginScreen({ defaultBaseUrl, onLogin, onDemoLogin }: LoginScree
               Trung tâm Điều khiển
             </h1>
             <p className="text-xs text-dark-on-surface-variant">
-              Desktop Command Center · SmartCity HVKTMM
+              SmartCity HVKTMM
             </p>
           </div>
         </div>
@@ -119,7 +119,7 @@ export function LoginScreen({ defaultBaseUrl, onLogin, onDemoLogin }: LoginScree
               className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-sm font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Kết nối Trung tâm Điều hành
+              Đăng nhập
             </button>
           </form>
 
@@ -143,7 +143,7 @@ export function LoginScreen({ defaultBaseUrl, onLogin, onDemoLogin }: LoginScree
                 className="flex w-full items-center justify-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low px-4 py-2.5 text-sm font-medium text-light-on-surface transition-colors hover:border-light-primary hover:bg-light-surface-container disabled:opacity-60"
               >
                 <Play className="h-4 w-4 text-success" />
-                Dùng thử Chế độ Demo (Dữ liệu mô phỏng)
+                Dùng thử Demo
               </button>
             </div>
           )}

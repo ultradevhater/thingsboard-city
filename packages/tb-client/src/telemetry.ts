@@ -55,7 +55,7 @@ function parseMode(value: unknown): OperatingMode {
 }
 
 export function parseStreetlightTelemetry(map: TbTelemetryMap): StreetlightTelemetry {
-  return {
+  const result: StreetlightTelemetry = {
     ts: maxTs(map),
     lux: toNumber(latestEntry(map, "lux")?.value, 0),
     motion: toBoolean(latestEntry(map, "motion")?.value, false),
@@ -64,10 +64,17 @@ export function parseStreetlightTelemetry(map: TbTelemetryMap): StreetlightTelem
     mode: parseMode(latestEntry(map, "mode")?.value),
     fsmState: toStringVal(latestEntry(map, "fsmState")?.value, "UNKNOWN"),
   };
+
+  const powerWatts = latestEntry(map, "powerWatts");
+  if (powerWatts !== undefined) result.powerWatts = toNumber(powerWatts.value, 0);
+  const energySavedWh = latestEntry(map, "energySavedWh");
+  if (energySavedWh !== undefined) result.energySavedWh = toNumber(energySavedWh.value, 0);
+
+  return result;
 }
 
 export function parseParkingTelemetry(map: TbTelemetryMap): ParkingTelemetry {
-  return {
+  const result: ParkingTelemetry = {
     ts: maxTs(map),
     distanceCm: toNumber(latestEntry(map, "distanceCm")?.value, 0),
     occupied: toBoolean(latestEntry(map, "occupied")?.value, false),
@@ -76,6 +83,13 @@ export function parseParkingTelemetry(map: TbTelemetryMap): ParkingTelemetry {
     mode: parseMode(latestEntry(map, "mode")?.value),
     fsmState: toStringVal(latestEntry(map, "fsmState")?.value, "UNKNOWN"),
   };
+
+  const dailyVehicles = latestEntry(map, "dailyVehicles");
+  if (dailyVehicles !== undefined) result.dailyVehicles = toNumber(dailyVehicles.value, 0);
+  const avgDwellSec = latestEntry(map, "avgDwellSec");
+  if (avgDwellSec !== undefined) result.avgDwellSec = toNumber(avgDwellSec.value, 0);
+
+  return result;
 }
 
 export function parseEnvironmentTelemetry(map: TbTelemetryMap): EnvironmentTelemetry {
@@ -99,6 +113,12 @@ export function parseEnvironmentTelemetry(map: TbTelemetryMap): EnvironmentTelem
   if (freeHeapKb !== undefined) result.freeHeapKb = toNumber(freeHeapKb.value, 0);
   const mqttReconnects = latestEntry(map, "mqttReconnects");
   if (mqttReconnects !== undefined) result.mqttReconnects = toNumber(mqttReconnects.value, 0);
+  const bufferedCount = latestEntry(map, "bufferedCount");
+  if (bufferedCount !== undefined) result.bufferedCount = toNumber(bufferedCount.value, 0);
+  const sensorFault = latestEntry(map, "sensorFault");
+  if (sensorFault !== undefined) result.sensorFault = toBoolean(sensorFault.value, false);
+  const faultDetail = latestEntry(map, "faultDetail");
+  if (faultDetail !== undefined) result.faultDetail = toStringVal(faultDetail.value, "OK");
 
   return result;
 }

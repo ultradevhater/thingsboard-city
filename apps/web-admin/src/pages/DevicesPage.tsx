@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  Activity,
   Check,
   Copy,
   KeyRound,
   Loader2,
   MapPin,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
 } from "lucide-react";
-import { SMART_CITY_DEVICES, type DeviceLocationMeta, type TbDevice } from "@smartcity/tb-client";
+import {
+  SMART_CITY_DEVICES,
+  formatRpcResponseSummary,
+  formatSensorFaultLabel,
+  type DeviceLocationMeta,
+  type DiagnosticsResponse,
+  type TbDevice,
+} from "@smartcity/tb-client";
 import { ModalDialog, NoticeBanner, StatusBadge, SurfaceCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useSmartCityData } from "../hooks/useSmartCityData";
@@ -55,6 +65,14 @@ export function DevicesPage() {
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<TbDevice | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Hub diagnostics & reboot modals
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagData, setDiagData] = useState<DiagnosticsResponse | null>(null);
+  const [diagError, setDiagError] = useState<string | null>(null);
+  const [rebootOpen, setRebootOpen] = useState(false);
+  const [rebooting, setRebooting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -211,28 +229,94 @@ export function DevicesPage() {
     }
   };
 
+  const loadHubDiagnostics = async () => {
+    if (!registry.environment) return;
+    setDiagOpen(true);
+    setDiagLoading(true);
+    setDiagError(null);
+    try {
+      const res = await client.rpc.getDiagnostics(registry.environment.id.id);
+      if (res.response.ok) {
+        setDiagData(res.response);
+      } else {
+        setDiagError(res.response.error ?? "Thiết bị không phản hồi dữ liệu chẩn đoán.");
+      }
+    } catch (err) {
+      setDiagError(err instanceof Error ? err.message : "Không thể kết nối tới bộ điều khiển trung tâm.");
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  const handleRebootHub = async () => {
+    if (!registry.environment) return;
+    setRebooting(true);
+    setNotice(null);
+    try {
+      const res = await client.rpc.rebootDevice(registry.environment.id.id, { confirm: true });
+      setRebootOpen(false);
+      setNotice({
+        type: res.response.ok ? "ok" : "err",
+        text: formatRpcResponseSummary("rebootDevice", res.response),
+      });
+    } catch (err) {
+      setNotice({
+        type: "err",
+        text: `Khởi động lại thất bại: ${err instanceof Error ? err.message : "Lỗi kết nối"}`,
+      });
+    } finally {
+      setRebooting(false);
+    }
+  };
+
+  const formatUptime = (sec?: number): string => {
+    if (sec === undefined) return "—";
+    const total = Math.max(0, Math.floor(sec));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h}g ${m}p`;
+    if (m > 0) return `${m}p ${s}s`;
+    return `${s}s`;
+  };
+
   const inputCls =
     "w-full rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3 py-2 text-sm text-light-on-surface outline-none transition focus:border-light-primary focus:bg-white focus:ring-2 focus:ring-light-primary/20";
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
-            Thiết bị IoT
-          </h1>
-          <p className="mt-1 text-sm text-light-on-surface-variant">
-            Quản lý thiết bị, xem Access Token và cập nhật tọa độ trên bản đồ
-          </p>
+        <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
+          Thiết bị
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!registry.environment}
+            onClick={() => void loadHubDiagnostics()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest px-3 py-2 text-xs font-semibold text-light-on-surface transition-colors hover:bg-light-surface-container-low disabled:opacity-50"
+          >
+            <Activity className="h-4 w-4 text-light-primary" />
+            Chẩn đoán
+          </button>
+          <button
+            type="button"
+            disabled={!registry.environment}
+            onClick={() => setRebootOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-light-error/30 bg-light-error-container px-3 py-2 text-xs font-semibold text-light-on-error-container transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Khởi động lại
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2 text-sm font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container"
+          >
+            <Plus className="h-4 w-4" />
+            Thêm thiết bị
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2 text-sm font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container"
-        >
-          <Plus className="h-4 w-4" />
-          Thêm thiết bị mới
-        </button>
       </div>
 
       {notice && (
@@ -547,6 +631,129 @@ export function DevicesPage() {
           >
             {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Xóa thiết bị
+          </button>
+        </div>
+      </ModalDialog>
+      {/* Hub Diagnostics Modal */}
+      <ModalDialog
+        open={diagOpen}
+        title="Chẩn đoán hub ESP32"
+        onClose={() => setDiagOpen(false)}
+      >
+        {diagLoading ? (
+          <div className="flex items-center justify-center py-8 text-sm text-light-on-surface-variant">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-light-primary" />
+            Đang lấy thông số chẩn đoán từ ESP32...
+          </div>
+        ) : diagError ? (
+          <NoticeBanner tone="err">{diagError}</NoticeBanner>
+        ) : diagData ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Phiên bản phần mềm</span>
+                <span className="font-mono font-semibold text-light-on-surface">
+                  {diagData.firmwareVersion ?? "—"}
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Thời gian hoạt động</span>
+                <span className="tabular-nums font-mono font-semibold text-light-on-surface">
+                  {formatUptime(diagData.uptimeSec)}
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Tín hiệu Wi-Fi</span>
+                <span className="tabular-nums font-mono font-semibold text-light-on-surface">
+                  {diagData.wifiRssi ?? 0} dBm
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Bộ nhớ trống</span>
+                <span className="tabular-nums font-mono font-semibold text-light-on-surface">
+                  {diagData.freeHeapKb ?? 0} KB
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Bộ đệm ngoại tuyến</span>
+                <span className="tabular-nums font-mono font-semibold text-light-on-surface">
+                  {diagData.bufferedCount ?? 0} bản ghi
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Đồng bộ thời gian (NTP)</span>
+                <span className="font-semibold text-light-on-surface">
+                  {diagData.ntpSynced ? "Đã đồng bộ" : "Chưa đồng bộ"}
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Điện năng tiết kiệm</span>
+                <span className="tabular-nums font-mono font-semibold text-light-on-surface">
+                  {diagData.energySavedWh !== undefined ? `${diagData.energySavedWh.toFixed(2)} Wh` : "—"}
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low p-3">
+                <span className="block text-[11px] text-light-on-surface-variant">Lượt xe trong ngày</span>
+                <span className="tabular-nums font-mono font-semibold text-light-on-surface">
+                  {diagData.dailyVehicles ?? 0} lượt
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-xs">
+              <span className="text-light-on-surface-variant">Tình trạng cảm biến</span>
+              <StatusBadge
+                label={formatSensorFaultLabel(diagData.faultDetail)}
+                variant={diagData.sensorFault ? "warning" : "success"}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void loadHubDiagnostics()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-light-outline-variant px-3.5 py-2 text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Kiểm tra lại
+              </button>
+              <button
+                type="button"
+                onClick={() => setDiagOpen(false)}
+                className="rounded-lg bg-light-primary px-4 py-2 text-xs font-semibold text-light-on-primary hover:bg-light-primary-container"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </ModalDialog>
+
+      {/* Hub Reboot Confirmation Modal */}
+      <ModalDialog
+        open={rebootOpen}
+        title="Khởi động lại hub?"
+        onClose={() => setRebootOpen(false)}
+      >
+        <p className="text-sm text-light-on-surface-variant">
+          Cấu hình sẽ được lưu vào NVS trước khi khởi động lại ESP32.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setRebootOpen(false)}
+            className="rounded-lg border border-light-outline-variant px-4 py-2 text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            disabled={rebooting}
+            onClick={() => void handleRebootHub()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-light-error px-4 py-2 text-xs font-semibold text-light-on-error hover:opacity-90 disabled:opacity-60"
+          >
+            {rebooting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Khởi động lại ngay
           </button>
         </div>
       </ModalDialog>

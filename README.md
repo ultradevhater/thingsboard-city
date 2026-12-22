@@ -1,41 +1,27 @@
 # Smart City IoT System (ThingsBoard)
 
-End-to-end Smart City IoT monorepo built on **ThingsBoard Cloud**, **Wokwi ESP32 Gateway**, and an all-TypeScript shared SDK powering **Web**, **Desktop**, and **Mobile** clients.
+[![CI](https://github.com/ultradevhater/thingsboard-city/actions/workflows/ci.yml/badge.svg)](https://github.com/ultradevhater/thingsboard-city/actions/workflows/ci.yml)
 
-## Architecture
+A Smart City IoT monorepo built on **ThingsBoard Cloud** and a **Wokwi ESP32 Gateway** (`v1.2.0`), with one shared TypeScript SDK (`@smartcity/tb-client`) powering three client apps: **Web Admin**, **Desktop Console**, and **Mobile App**.
 
 ```text
-Wokwi ESP32 Hub (MQTT Gateway API: v1/gateway/*)
-  └─ SmartCity-Gateway-01
-       ├─ Smart-Streetlight-01  (SmartStreetlight)
-       ├─ Smart-Parking-01      (SmartParking)
-       └─ Smart-Environment-01  (SmartEnvironment)
-              │
-              ▼  mqtt.thingsboard.cloud:1883
-      ThingsBoard Cloud (REST + WebSocket + Two-Way RPC + Alarms)
-              │
-              ▼  @smartcity/tb-client
-   ┌──────────┼───────────┐
-   ▼          ▼           ▼
-Web Admin   Desktop     Mobile
-(Netlify)  (Electron)   (Expo)
+Wokwi ESP32 Hub (MQTT Gateway) ──► ThingsBoard Cloud ──► Web / Desktop / Mobile
 ```
 
-No custom backend or database is required. `apps/web-admin` uses Vite dev proxy locally and `netlify.toml` (`/api/*` → `https://thingsboard.cloud/api/:splat`) in production to avoid browser CORS. Desktop calls ThingsBoard from Electron's main process via IPC, and Mobile connects natively.
+---
 
-## Deliverables Map
+## Core Features
 
-| # | Deliverable | Path | Key Tech |
-| --- | --- | --- | --- |
-| 1 | Wokwi Hardware Design | [firmware/smartcity_hub/diagram.json](firmware/smartcity_hub/diagram.json) | ESP32 DevKitC v4, 20 Wokwi-native parts, ADC1-safe analog wiring |
-| 2 | ESP32 Gateway Firmware | [firmware/smartcity_hub/sketch.ino](firmware/smartcity_hub/sketch.ino) | Non-blocking `millis()` FSMs, `PubSubClient`, `ArduinoJson`, offline failsafe |
-| 3 | Shared SDK & Scripts | [packages/tb-client/](packages/tb-client/) | Zero-dep TypeScript SDK, JWT auto-refresh, WS + polling fallback, provisioner & smoke tests |
-| 4 | Admin Website | [apps/web-admin/](apps/web-admin/) | React 19, Vite 6, Tailwind v4, Leaflet, Recharts, Netlify proxy |
-| 5 | Desktop Control Center | [apps/desktop-control/](apps/desktop-control/) | Electron 34, IPC fetch, emergency bar, live RPC log + CSV export, Windows portable `.exe` |
-| 6 | Mobile Field Controller | [apps/mobile-control/](apps/mobile-control/) | React Native, Expo SDK 58, AsyncStorage, touch brightness slider, EAS APK config |
-| — | ThingsBoard Exports | [docs/thingsboard-exports/](docs/thingsboard-exports/) | Device Profiles (with Alarm Rules), Overview Dashboard JSON, reference config |
+- **ESP32 Gateway Firmware & Wokwi Simulation (`firmware/smartcity_hub/`):** Runs three logical subsystems on one ESP32 (**Smart Streetlight**, **Smart Parking**, **Smart Environment**) with non-blocking FSMs, local failsafe, NVS config persistence, 10s watchdog, offline ring buffer with NTP sync, sensor fault detection, edge KPIs (energy saved, vehicle count), and remote diagnostics/reboot RPCs.
+- **ThingsBoard Cloud Automation (`docs/thingsboard-exports/`):** Device profiles with alarm rules (including `SENSOR_FAULT`), District/Zone asset hierarchy, and a cross-device emergency evacuation rule chain.
+- **Web Admin Portal (`apps/web-admin/`):** Interactive city map, live KPIs, City Operating Modes, safety/efficiency scores, historical charts with threshold lines, CSV export, alarm management, and hub diagnostics/reboot.
+- **Desktop Control Center (`apps/desktop-control/`):** Standalone Electron app (Windows portable `.exe`) with emergency overrides, live RPC log + CSV export, system tray, native OS notifications, alarm chime, and keyboard shortcuts.
+- **Mobile Field Controller (`apps/mobile-control/`):** Expo / React Native app for on-site monitoring and control, critical-alert vibration, City Operating Modes, field inspection notes, and standalone Android `.apk` config.
+- **Built-in Demo Mode:** All three apps include a one-click Demo Mode with simulated telemetry, alarms, and scenarios—no cloud account required to explore.
 
-## Quickstart
+---
+
+## How to Set Up
 
 ### 1. Install Dependencies
 ```powershell
@@ -43,56 +29,36 @@ npm install
 npm run build:sdk
 ```
 
-### 2. Provision ThingsBoard Cloud (Idempotent)
-Copy `.env.example` to `.env`, fill in your ThingsBoard Cloud credentials, then run:
+### 2. Provision ThingsBoard Cloud
+Copy `.env.example` to `.env`, add your ThingsBoard Cloud credentials, then run:
 
 ```powershell
-# Validate local export JSONs without calling ThingsBoard
-npm run provision -- --dry-run
-
-# Create 3 Device Profiles, SmartCity-Gateway-01, and 3 logical devices
 npm run provision -- --show-token
 ```
 
-Paste the printed `SmartCity-Gateway-01` Access Token into `TB_GATEWAY_TOKEN` inside `firmware/smartcity_hub/sketch.ino`, then start the Wokwi simulation.
+This creates the Device Profiles, `SmartCity-Gateway-01`, the 3 logical devices, the District/Zone assets, relations, and Emergency Rule Chain.
 
-### 3. Smoke Test Live Hardware & RPC
+### 3. Run the Wokwi Simulation
+1. Open `firmware/smartcity_hub/` in [Wokwi](https://wokwi.com/) (`diagram.json`, `sketch.ino`, `libraries.txt`, `wokwi.toml`).
+2. Paste the printed Gateway Access Token into `TB_GATEWAY_TOKEN` in `firmware/smartcity_hub/sketch.ino`.
+3. Click **Start Simulation** (leaves `NET:OK` on the LCD when connected; falls back to local offline mode if unset).
+
+### 4. Run or Build the Client Apps
 ```powershell
-# Read latest telemetry & active alarms from all 3 logical devices
-npm run smoke
-
-# Round-trip streetlight RPC (MANUAL 80% -> AUTO)
-npm run smoke -- --rpc
-
-# Full two-way RPC test across Streetlight, Parking & Environment with latency table
-npm run smoke -- --all-rpc
-```
-
-### 4. Run / Build Client Applications
-```powershell
-# Admin Website (http://localhost:5173)
+# Web Admin (http://localhost:5173)
 npm run dev:web
 npm run build:web
 
-# Desktop Control Center (standalone Windows portable .exe)
+# Desktop Control Center (builds portable Windows .exe)
 npm run package:desktop
-# Dev mode (requires Electron binary in node_modules/electron/dist)
-npm run dev:desktop
 
-# Mobile Field Controller (Expo Go QR)
-npm run dev:mobile:tunnel   # Recommended on campus Wi-Fi / 4G / 5G
-npm run dev:mobile          # Same LAN
-npm run export:mobile       # Verify Android Hermes bundle
+# Mobile App (Expo Go)
+npm run dev:mobile:tunnel   # Works across Wi-Fi / 4G / 5G
 ```
 
-### 5. Run Unified Verification Suite
-Validates Wokwi/firmware pinout & ADC1 safety, ThingsBoard export JSONs, SDK build/tests/dry-run provisioner, Web build + `netlify.toml`, Desktop build, and Mobile TypeScript + Android export:
-
+### 5. Verify Everything
 ```powershell
 npm run verify:all
 ```
 
-## Documentation
-- [Deployment & User Guide](docs/DEPLOYMENT_AND_USER_GUIDE.md) — Step-by-step setup, Netlify deploy, `.exe` & Expo Go usage, troubleshooting.
-- [Phase 1 ThingsBoard Setup](docs/PHASE1_THINGSBOARD_SETUP.md) — Detailed manual ThingsBoard Cloud setup reference.
-- [Project Plan](PROJECT_PLAN.md) — Architecture, pinout, MQTT/RPC contracts, and FSM specifications.
+For detailed deployment steps, Netlify hosting, `.apk` builds, and troubleshooting, see [docs/DEPLOYMENT_AND_USER_GUIDE.md](docs/DEPLOYMENT_AND_USER_GUIDE.md).

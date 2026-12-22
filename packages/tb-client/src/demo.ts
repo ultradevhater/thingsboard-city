@@ -1,8 +1,10 @@
 import { ThingsBoardClient } from "./client.js";
 import {
   MemoryTokenStorage,
+  SMART_CITY_ASSETS,
   SMART_CITY_DEVICES,
   type TbAlarm,
+  type TbAsset,
   type TbAttributeScope,
   type TbCustomer,
   type TbDevice,
@@ -17,6 +19,7 @@ export interface DemoClientOptions {
 export type DemoScenarioId =
   | "fire_gas"
   | "flood"
+  | "sensor_fault"
   | "night_motion"
   | "car_arrival"
   | "normal";
@@ -49,6 +52,13 @@ export const DEMO_SCENARIOS: readonly DemoScenarioMeta[] = [
     shortLabel: "Ngập",
     description: "Mực nước 86% — Tự động mở khẩn cấp rào chắn và bật đèn 100%",
     tone: "critical",
+  },
+  {
+    id: "sensor_fault",
+    label: "Lỗi cảm biến",
+    shortLabel: "Lỗi CB",
+    description: "Giả lập mất tín hiệu cảm biến nhiệt ẩm để kiểm tra cảnh báo phần cứng",
+    tone: "warning",
   },
   {
     id: "night_motion",
@@ -154,6 +164,7 @@ function sleep(ms: number): Promise<void> {
 function createInitialState(): {
   user: TbUser;
   devices: Map<string, DemoDeviceState>;
+  assets: Map<string, TbAsset>;
   alarms: TbAlarm[];
   customers: TbCustomer[];
   users: TbUser[];
@@ -178,7 +189,10 @@ function createInitialState(): {
     },
     token: "demo-token-streetlight",
     attributes: {
-      CLIENT_SCOPE: { firmwareVersion: "1.0.0-demo" },
+      CLIENT_SCOPE: {
+        firmwareVersion: "1.2.0-demo",
+        fw_version: "1.2.0-demo",
+      },
       SERVER_SCOPE: {
         displayName: "Đèn đường thông minh A1",
         zone: "Khu A - Đường chính",
@@ -194,6 +208,8 @@ function createInitialState(): {
       brightness: 30,
       mode: "AUTO",
       fsmState: "NIGHT_IDLE",
+      powerWatts: 18,
+      energySavedWh: 12.45,
     },
   };
 
@@ -207,7 +223,10 @@ function createInitialState(): {
     },
     token: "demo-token-parking",
     attributes: {
-      CLIENT_SCOPE: { firmwareVersion: "1.0.0-demo" },
+      CLIENT_SCOPE: {
+        firmwareVersion: "1.2.0-demo",
+        fw_version: "1.2.0-demo",
+      },
       SERVER_SCOPE: {
         displayName: "Bãi đỗ xe Cổng 1",
         zone: "Bãi đỗ xe Cổng 1",
@@ -223,6 +242,8 @@ function createInitialState(): {
       gateAngle: 0,
       mode: "AUTO",
       fsmState: "OCCUPIED_CLOSED",
+      dailyVehicles: 14,
+      avgDwellSec: 420,
     },
   };
 
@@ -236,12 +257,22 @@ function createInitialState(): {
     },
     token: "demo-token-environment",
     attributes: {
-      CLIENT_SCOPE: { firmwareVersion: "1.0.0-demo" },
+      CLIENT_SCOPE: {
+        firmwareVersion: "1.2.0-demo",
+        fw_title: "SmartCity-Hub-ESP32",
+        fw_version: "1.2.0-demo",
+        fw_state: "UPDATED",
+        nvsPersisted: true,
+        watchdogSec: 10,
+      },
       SERVER_SCOPE: {
         displayName: "Trạm môi trường Trung tâm",
         zone: "Trạm quan trắc Trung tâm",
         latitude: 20.98115,
         longitude: 105.79665,
+        activeCityScene: "normal",
+        activeCitySceneAt: now,
+        activeCitySceneBy: "demo@smartcity.vn",
       },
       SHARED_SCOPE: { ...SMART_CITY_DEVICES.environment.defaultConfig },
     },
@@ -258,6 +289,9 @@ function createInitialState(): {
       uptimeSec: 1840,
       freeHeapKb: 222,
       mqttReconnects: 0,
+      bufferedCount: 0,
+      sensorFault: false,
+      faultDetail: "OK",
     },
   };
 
@@ -265,6 +299,49 @@ function createInitialState(): {
     [lightState.device.id.id, lightState],
     [parkingState.device.id.id, parkingState],
     [envState.device.id.id, envState],
+  ]);
+
+  const assets = new Map<string, TbAsset>([
+    [
+      "demo-asset-district",
+      {
+        id: { entityType: "ASSET", id: "demo-asset-district" },
+        createdTime: now - 86_400_000 * 3,
+        name: SMART_CITY_ASSETS.district.name,
+        type: SMART_CITY_ASSETS.district.type,
+        label: SMART_CITY_ASSETS.district.label,
+      },
+    ],
+    [
+      "demo-asset-zone-a",
+      {
+        id: { entityType: "ASSET", id: "demo-asset-zone-a" },
+        createdTime: now - 86_400_000 * 3,
+        name: SMART_CITY_ASSETS.zones.streetlight.name,
+        type: SMART_CITY_ASSETS.zones.streetlight.type,
+        label: SMART_CITY_ASSETS.zones.streetlight.label,
+      },
+    ],
+    [
+      "demo-asset-zone-b",
+      {
+        id: { entityType: "ASSET", id: "demo-asset-zone-b" },
+        createdTime: now - 86_400_000 * 3,
+        name: SMART_CITY_ASSETS.zones.parking.name,
+        type: SMART_CITY_ASSETS.zones.parking.type,
+        label: SMART_CITY_ASSETS.zones.parking.label,
+      },
+    ],
+    [
+      "demo-asset-zone-c",
+      {
+        id: { entityType: "ASSET", id: "demo-asset-zone-c" },
+        createdTime: now - 86_400_000 * 3,
+        name: SMART_CITY_ASSETS.zones.environment.name,
+        type: SMART_CITY_ASSETS.zones.environment.type,
+        label: SMART_CITY_ASSETS.zones.environment.label,
+      },
+    ],
   ]);
 
   const alarms: TbAlarm[] = [
@@ -324,7 +401,7 @@ function createInitialState(): {
     },
   ];
 
-  return { user, devices, alarms, customers, users };
+  return { user, devices, assets, alarms, customers, users };
 }
 
 interface InternalDemoRuntime {
@@ -335,8 +412,9 @@ interface InternalDemoRuntime {
 function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime {
   const rpcDelayMs = options.rpcDelayMs ?? 60;
   const state = createInitialState();
-  const bootTs = Date.now() - 1_840_000;
+  let bootTs = Date.now() - 1_840_000;
   let nextDevSeq = 4;
+  let nextAssetSeq = 5;
   let nextAlarmSeq = 3;
 
   const findByName = (name: string): DemoDeviceState | undefined => {
@@ -384,6 +462,7 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
       light.telemetry.mode = "MANUAL";
       light.telemetry.lampOn = true;
       light.telemetry.brightness = 100;
+      light.telemetry.powerWatts = 60;
       light.telemetry.fsmState = "MANUAL_OVERRIDE";
       actions.push("Đèn đường Khu A: Đã bật sáng tối đa 100%");
     }
@@ -439,12 +518,29 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
       };
     }
 
+    if (scenario === "sensor_fault" && env) {
+      env.telemetry.sensorFault = true;
+      env.telemetry.faultDetail = "DHT22";
+      pushDemoAlarm(
+        env,
+        "SENSOR_FAULT",
+        "WARNING",
+        "Mất tín hiệu cảm biến nhiệt độ / độ ẩm (mô phỏng chẩn đoán phần cứng)."
+      );
+      return {
+        scenario,
+        summary: "Đang mô phỏng lỗi cảm biến nhiệt độ / độ ẩm — Đã tạo cảnh báo phần cứng.",
+        orchestratedActions: ["Trạm môi trường Trung tâm: Phát hiện lỗi cảm biến nhiệt ẩm"],
+      };
+    }
+
     if (scenario === "night_motion" && light) {
       light.telemetry.mode = "AUTO";
       light.telemetry.lux = 85;
       light.telemetry.motion = true;
       light.telemetry.lampOn = true;
       light.telemetry.brightness = Number(light.attributes.SHARED_SCOPE.activeBrightness ?? 100);
+      light.telemetry.powerWatts = Math.round(60 * (Number(light.telemetry.brightness) / 100) * 10) / 10;
       light.telemetry.fsmState = "NIGHT_ACTIVE";
       return {
         scenario,
@@ -460,6 +556,7 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
       park.telemetry.gateOpen = true;
       park.telemetry.gateAngle = 90;
       park.telemetry.fsmState = "GATE_OPEN";
+      park.telemetry.dailyVehicles = Number(park.telemetry.dailyVehicles ?? 0) + 1;
       return {
         scenario,
         summary: "Đang mô phỏng xe vào cổng (14.5 cm) — Rào chắn đã tự động mở.",
@@ -473,6 +570,7 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
       light.telemetry.motion = false;
       light.telemetry.lampOn = false;
       light.telemetry.brightness = 0;
+      light.telemetry.powerWatts = 0;
       light.telemetry.mode = "AUTO";
       light.telemetry.fsmState = "DAY_OFF";
     }
@@ -492,6 +590,8 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
       env.telemetry.alarmActive = false;
       env.telemetry.buzzerMuted = false;
       env.telemetry.fsmState = "NORMAL";
+      env.telemetry.sensorFault = false;
+      env.telemetry.faultDetail = "OK";
     }
     const now = Date.now();
     for (const alarm of state.alarms) {
@@ -541,6 +641,11 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
           t.brightness = idle;
           t.fsmState = "NIGHT_IDLE";
         }
+      }
+      t.powerWatts = Math.round(60 * (Number(t.brightness) / 100) * 10) / 10;
+      if (Number(t.lux) < Number(entry.attributes.SHARED_SCOPE.luxThreshold ?? 400) && Number(t.brightness) < 100) {
+        const savedDelta = (60 * ((100 - Number(t.brightness)) / 100) * 2) / 3600;
+        t.energySavedWh = Math.round((Number(t.energySavedWh ?? 0) + savedDelta) * 100) / 100;
       }
     } else if (entry.device.name === SMART_CITY_DEVICES.parking.name) {
       if (t.mode === "AUTO") {
@@ -783,6 +888,7 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
           }
           t.fsmState = "MANUAL_OVERRIDE";
         }
+        t.powerWatts = Math.round(60 * (Number(t.brightness) / 100) * 10) / 10;
         return jsonResp({
           ok: true,
           mode: t.mode,
@@ -874,6 +980,43 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
         return jsonResp({ ok: true, device: entry.device.name, ...t });
       }
 
+      if (rpcMethod === "getDiagnostics") {
+        const light = findByName(SMART_CITY_DEVICES.streetlight.name);
+        const park = findByName(SMART_CITY_DEVICES.parking.name);
+        const env = findByName(SMART_CITY_DEVICES.environment.name);
+        return jsonResp({
+          ok: true,
+          firmwareVersion: "1.2.0-demo",
+          fwTitle: "SmartCity-Hub-ESP32",
+          uptimeSec: Math.max(0, Math.floor((Date.now() - bootTs) / 1000)),
+          wifiRssi: Number(env?.telemetry.wifiRssi ?? -54),
+          freeHeapKb: Number(env?.telemetry.freeHeapKb ?? 222),
+          mqttReconnects: Number(env?.telemetry.mqttReconnects ?? 0),
+          nvsPersisted: true,
+          watchdogSec: 10,
+          ntpSynced: true,
+          bufferedCount: Number(env?.telemetry.bufferedCount ?? 0),
+          sensorFault: Boolean(env?.telemetry.sensorFault ?? false),
+          faultDetail: String(env?.telemetry.faultDetail ?? "OK"),
+          energySavedWh: Number(light?.telemetry.energySavedWh ?? 0),
+          dailyVehicles: Number(park?.telemetry.dailyVehicles ?? 0),
+          avgDwellSec: Number(park?.telemetry.avgDwellSec ?? 0),
+        });
+      }
+
+      if (rpcMethod === "rebootDevice") {
+        if (rpcParams.confirm !== true) {
+          return jsonResp({ ok: false, error: "Confirmation required (confirm: true)" });
+        }
+        bootTs = Date.now();
+        const env = findByName(SMART_CITY_DEVICES.environment.name);
+        if (env) {
+          env.telemetry.uptimeSec = 0;
+          env.telemetry.bufferedCount = 0;
+        }
+        return jsonResp({ ok: true, rebooting: true, delayMs: 500 });
+      }
+
       return jsonResp({ ok: true, method: rpcMethod, params: rpcParams });
     }
 
@@ -919,6 +1062,43 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
     }
 
     // Customers & Users
+    if (path === "/api/tenant/assets" && method === "GET") {
+      const assetName = params.get("assetName");
+      if (assetName) {
+        const found = Array.from(state.assets.values()).find((a) => a.name === assetName);
+        return found ? jsonResp(found) : jsonResp({ message: "Asset not found" }, 404);
+      }
+      const search = (params.get("textSearch") ?? "").toLowerCase();
+      const typeFilter = params.get("type") ?? "";
+      const list = Array.from(state.assets.values())
+        .filter((a) => (!typeFilter || a.type === typeFilter))
+        .filter(
+          (a) =>
+            !search ||
+            a.name.toLowerCase().includes(search) ||
+            (a.label ?? "").toLowerCase().includes(search)
+        );
+      return jsonResp(paginate(list, params));
+    }
+
+    if (path === "/api/asset" && method === "POST") {
+      const id = `demo-asset-${nextAssetSeq++}`;
+      const asset: TbAsset = {
+        id: { entityType: "ASSET", id },
+        createdTime: Date.now(),
+        name: String(body.name ?? `Demo-Asset-${nextAssetSeq}`),
+        type: String(body.type ?? "SmartCityZone"),
+        label: typeof body.label === "string" ? body.label : undefined,
+        additionalInfo: (body.additionalInfo as Record<string, unknown> | undefined) ?? undefined,
+      };
+      state.assets.set(id, asset);
+      return jsonResp(asset);
+    }
+
+    if (path === "/api/relation" && method === "POST") {
+      return new Response(null, { status: 200 });
+    }
+
     if (path === "/api/customers" && method === "GET") {
       return jsonResp(paginate(state.customers, params));
     }

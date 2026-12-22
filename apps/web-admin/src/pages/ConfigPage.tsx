@@ -115,12 +115,8 @@ export function ConfigPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-[32px] font-light leading-tight tracking-[-0.02em] text-light-on-surface sm:text-[36px]">
-          Cấu hình ngưỡng
+          Ngưỡng tự động
         </h1>
-        <p className="mt-1 text-sm text-light-on-surface-variant">
-          Chỉnh sửa Shared Attributes và đồng bộ trực tiếp xuống firmware ESP32 qua{" "}
-          <code className="font-mono text-xs font-medium text-light-primary">v1/gateway/attributes</code>
-        </p>
       </div>
 
       {notice && (
@@ -144,8 +140,7 @@ export function ConfigPage() {
               <Lightbulb className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-light-on-surface">Đèn đường thông minh</h2>
-              <p className="font-mono text-[11px] text-light-on-surface-variant">Smart-Streetlight-01</p>
+              <h2 className="text-base font-semibold text-light-on-surface">Đèn đường</h2>
             </div>
           </div>
 
@@ -222,7 +217,7 @@ export function ConfigPage() {
             className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-xs font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50"
           >
             {saving === "light" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Lưu & Đồng bộ xuống ESP32
+            Lưu ngưỡng
           </button>
         </SurfaceCard>
 
@@ -233,8 +228,7 @@ export function ConfigPage() {
               <Car className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-light-on-surface">Bãi đỗ xe Cổng 1</h2>
-              <p className="font-mono text-[11px] text-light-on-surface-variant">Smart-Parking-01</p>
+              <h2 className="text-base font-semibold text-light-on-surface">Bãi đỗ xe</h2>
             </div>
           </div>
 
@@ -252,13 +246,10 @@ export function ConfigPage() {
                 onChange={(e) => setParkCfg((p) => ({ ...p, occupiedDistanceCm: Number(e.target.value) }))}
                 className={INPUT_CLS}
               />
-              <p className="mt-1 text-[11px] text-light-on-surface-variant">
-                Khoảng cách nhỏ hơn giá trị này được coi là ô đang có xe.
-              </p>
             </div>
             <div>
               <label htmlFor="cfg-gate-autoclose" className="mb-1 block text-xs font-medium text-light-on-surface">
-                Thời gian tự đóng rào chắn (giây)
+                Tự đóng rào (giây)
               </label>
               <input
                 id="cfg-gate-autoclose"
@@ -269,9 +260,6 @@ export function ConfigPage() {
                 onChange={(e) => setParkCfg((p) => ({ ...p, gateAutoCloseSec: Number(e.target.value) }))}
                 className={INPUT_CLS}
               />
-              <p className="mt-1 text-[11px] text-light-on-surface-variant">
-                Áp dụng khi hệ thống ở chế độ Tự động (AUTO).
-              </p>
             </div>
           </div>
 
@@ -287,7 +275,7 @@ export function ConfigPage() {
             className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-xs font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50"
           >
             {saving === "parking" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Lưu & Đồng bộ xuống ESP32
+            Lưu ngưỡng
           </button>
         </SurfaceCard>
 
@@ -298,8 +286,7 @@ export function ConfigPage() {
               <Thermometer className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-light-on-surface">Trạm môi trường</h2>
-              <p className="font-mono text-[11px] text-light-on-surface-variant">Smart-Environment-01</p>
+              <h2 className="text-base font-semibold text-light-on-surface">Môi trường</h2>
             </div>
           </div>
 
@@ -362,7 +349,7 @@ export function ConfigPage() {
             className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-light-primary px-4 py-2.5 text-xs font-semibold text-light-on-primary transition-colors hover:bg-light-primary-container disabled:opacity-50"
           >
             {saving === "env" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Lưu & Đồng bộ xuống ESP32
+            Lưu ngưỡng
           </button>
         </SurfaceCard>
       </div>

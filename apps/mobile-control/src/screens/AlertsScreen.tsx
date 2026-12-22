@@ -252,10 +252,8 @@ export function AlertsScreen({
               <View style={styles.emptyIcon}>
                 <Ionicons name="shield-checkmark" size={34} color={t.colors.emerald} />
               </View>
-              <Text style={styles.emptyTitle}>Không có cảnh báo nào</Text>
-              <Text style={styles.emptySubtitle}>
-                Hệ thống đô thị thông minh đang hoạt động ổn định. Kéo xuống để tải lại.
-              </Text>
+              <Text style={styles.emptyTitle}>Không có cảnh báo</Text>
+              <Text style={styles.emptySubtitle}>Hệ thống ổn định.</Text>
             </View>
           }
         />

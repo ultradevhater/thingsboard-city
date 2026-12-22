@@ -1,0 +1,77 @@
+{
+  "district": {
+    "name": "SmartCity-District-01",
+    "type": "SmartCityDistrict",
+    "label": "Khu đô thị HVKTMM"
+  },
+  "zones": [
+    {
+      "id": "zone-a",
+      "name": "Zone-A-Lighting",
+      "type": "SmartCityZone",
+      "label": "Khu A – Tuyến chiếu sáng",
+      "deviceName": "Smart-Streetlight-01",
+      "subsystem": "streetlight"
+    },
+    {
+      "id": "zone-b",
+      "name": "Zone-B-Parking",
+      "type": "SmartCityZone",
+      "label": "Khu B – Bãi đỗ xe thông minh",
+      "deviceName": "Smart-Parking-01",
+      "subsystem": "parking"
+    },
+    {
+      "id": "zone-c",
+      "name": "Zone-C-Environment",
+      "type": "SmartCityZone",
+      "label": "Khu C – Trạm môi trường & ngập lụt",
+      "deviceName": "Smart-Environment-01",
+      "subsystem": "environment"
+    }
+  ],
+  "relations": [
+    {
+      "fromType": "ASSET",
+      "fromName": "SmartCity-District-01",
+      "toType": "ASSET",
+      "toName": "Zone-A-Lighting",
+      "type": "Contains"
+    },
+    {
+      "fromType": "ASSET",
+      "fromName": "SmartCity-District-01",
+      "toType": "ASSET",
+      "toName": "Zone-B-Parking",
+      "type": "Contains"
+    },
+    {
+      "fromType": "ASSET",
+      "fromName": "SmartCity-District-01",
+      "toType": "ASSET",
+      "toName": "Zone-C-Environment",
+      "type": "Contains"
+    },
+    {
+      "fromType": "ASSET",
+      "fromName": "Zone-A-Lighting",
+      "toType": "DEVICE",
+      "toName": "Smart-Streetlight-01",
+      "type": "Contains"
+    },
+    {
+      "fromType": "ASSET",
+      "fromName": "Zone-B-Parking",
+      "toType": "DEVICE",
+      "toName": "Smart-Parking-01",
+      "type": "Contains"
+    },
+    {
+      "fromType": "ASSET",
+      "fromName": "Zone-C-Environment",
+      "toType": "DEVICE",
+      "toName": "Smart-Environment-01",
+      "type": "Contains"
+    }
+  ]
+}

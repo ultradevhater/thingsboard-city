@@ -1,21 +1,31 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
+  CITY_SCENES,
   DEMO_SCENARIOS,
+  applyCityScene,
+  computeCityMetrics,
   formatAlarmTypeLabel,
+  formatCitySceneLabel,
   formatDeviceLabel,
+  formatSensorFaultLabel,
+  getActiveCityScene,
   isDemoClient,
   triggerDemoScenario,
+  type CitySceneId,
   type DemoScenarioId,
   type EnvironmentTelemetry,
   type LiveTransportMode,
@@ -58,6 +68,18 @@ interface Feedback {
   message: string;
 }
 
+interface InspectionRecord {
+  note: string;
+  at?: number;
+  by?: string;
+}
+
+const INSPECTION_PRESETS = [
+  "Đã kiểm tra – Bình thường",
+  "Cần bảo trì cảm biến",
+  "Đã xử lý sự cố",
+];
+
 function formatUptime(sec: number): string {
   const total = Math.max(0, Math.floor(sec));
   const h = Math.floor(total / 3600);
@@ -93,6 +115,146 @@ export function FieldDashboardScreen({
   const [targetBrightness, setTargetBrightness] = useState(
     streetlight?.brightness ? Math.round(streetlight.brightness / 5) * 5 : 0
   );
+  const [activeScene, setActiveScene] = useState<CitySceneId>("normal");
+  const [inspections, setInspections] = useState<Record<string, InspectionRecord>>({});
+  const [inspectTarget, setInspectTarget] = useState<{
+    deviceId: string;
+    label: string;
+  } | null>(null);
+  const [inspectNote, setInspectNote] = useState("");
+  const [savingInspect, setSavingInspect] = useState(false);
+
+  const cityMetrics = useMemo(
+    () =>
+      computeCityMetrics({
+        streetlight,
+        parking,
+        environment,
+        alarms: activeAlarms,
+      }),
+    [activeAlarms, environment, parking, streetlight]
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const loadMeta = async () => {
+      try {
+        const saved = await getActiveCityScene(client, registry);
+        if (alive && saved) setActiveScene(saved.sceneId);
+      } catch {
+        // Ignore transient scene read failure
+      }
+      const core = [registry.streetlight, registry.parking, registry.environment].filter(
+        (d): d is NonNullable<typeof d> => d !== null
+      );
+      const next: Record<string, InspectionRecord> = {};
+      await Promise.all(
+        core.map(async (dev) => {
+          try {
+            const rec = await client.devices.getAttributesRecord(dev.id.id, "SERVER_SCOPE", [
+              "lastInspectionNote",
+              "lastInspectionAt",
+              "lastInspectionBy",
+            ]);
+            if (typeof rec.lastInspectionNote === "string" && rec.lastInspectionNote.trim()) {
+              next[dev.id.id] = {
+                note: rec.lastInspectionNote,
+                at: typeof rec.lastInspectionAt === "number" ? rec.lastInspectionAt : undefined,
+                by: typeof rec.lastInspectionBy === "string" ? rec.lastInspectionBy : undefined,
+              };
+            }
+          } catch {
+            // Ignore per-device inspection read error
+          }
+        })
+      );
+      if (alive) setInspections(next);
+    };
+    void loadMeta();
+    return () => {
+      alive = false;
+    };
+  }, [client, registry]);
+
+  const executeScene = async (sceneId: CitySceneId, confirm = false) => {
+    triggerImpactHaptic(sceneId === "emergency_evac");
+    setBusyKey(`scene-${sceneId}`);
+    try {
+      const res = await applyCityScene(client, registry, sceneId, {
+        confirm,
+        actor: userEmail,
+      });
+      if (res.ok || res.partial) {
+        setActiveScene(sceneId);
+        onRefresh();
+        void onAlarmsChanged();
+      }
+      setFeedback({ ok: res.ok, message: res.summary });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : "Không thể chuyển chế độ vận hành.",
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSelectScene = (sceneId: CitySceneId, requiresConfirm: boolean) => {
+    if (requiresConfirm) {
+      Alert.alert(
+        "Xác nhận Sơ tán khẩn cấp",
+        "Mở khẩn cấp rào chắn (90°), bật đèn 100% và kích hoạt còi cảnh báo?",
+        [
+          { text: "Hủy", style: "cancel" },
+          {
+            text: "Xác nhận",
+            style: "destructive",
+            onPress: () => void executeScene("emergency_evac", true),
+          },
+        ]
+      );
+      return;
+    }
+    void executeScene(sceneId, false);
+  };
+
+  const openInspection = (deviceId: string, label: string) => {
+    triggerImpactHaptic(false);
+    setInspectTarget({ deviceId, label });
+    setInspectNote(inspections[deviceId]?.note ?? INSPECTION_PRESETS[0]);
+  };
+
+  const handleSaveInspection = async () => {
+    if (!inspectTarget) return;
+    const trimmed = inspectNote.trim();
+    if (!trimmed) return;
+    setSavingInspect(true);
+    try {
+      const now = Date.now();
+      await client.devices.saveAttributes(inspectTarget.deviceId, "SERVER_SCOPE", {
+        lastInspectionNote: trimmed,
+        lastInspectionBy: userEmail,
+        lastInspectionAt: now,
+      });
+      setInspections((prev) => ({
+        ...prev,
+        [inspectTarget.deviceId]: { note: trimmed, at: now, by: userEmail },
+      }));
+      setFeedback({
+        ok: true,
+        message: `Đã ghi nhận kiểm tra tại ${inspectTarget.label}.`,
+      });
+      setInspectTarget(null);
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : "Không thể lưu ghi chú kiểm tra.",
+      });
+    } finally {
+      setSavingInspect(false);
+    }
+  };
 
   useEffect(() => {
     if (streetlight && !busyKey) {
@@ -207,68 +369,6 @@ export function FieldDashboardScreen({
       }
     >
       <View style={styles.innerWrap}>
-        {/* Stitch Summary Alert Banner */}
-        {showAlertBanner && topAlarm && (
-          <View
-            style={[
-              styles.alertBanner,
-              topAlarm.severity === "CRITICAL" && styles.alertBannerCritical,
-            ]}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Mở danh sách cảnh báo: ${formatAlarmTypeLabel(topAlarm.type)}`}
-              style={styles.alertLeft}
-              onPress={onOpenAlertsTab}
-            >
-              <Ionicons
-                name="warning"
-                size={20}
-                color={
-                  topAlarm.severity === "CRITICAL"
-                    ? t.colors.dangerText
-                    : t.colors.amberText
-                }
-                style={{ marginTop: 1 }}
-              />
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={[
-                    styles.alertTitle,
-                    topAlarm.severity === "CRITICAL" && { color: t.colors.dangerText },
-                  ]}
-                >
-                  {formatAlarmTypeLabel(topAlarm.type)} · {formatTime(topAlarm.createdTime).slice(0, 5)}
-                </Text>
-                <Text
-                  style={[
-                    styles.alertDesc,
-                    topAlarm.severity === "CRITICAL" && { color: t.colors.dangerText },
-                  ]}
-                >
-                  {formatDeviceLabel(topAlarm.originatorName)}
-                  {activeAlarms.length > 1 ? ` (+${activeAlarms.length - 1} cảnh báo khác)` : ""}
-                </Text>
-              </View>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Xác nhận cảnh báo ${formatAlarmTypeLabel(topAlarm.type)}`}
-              accessibilityState={{ disabled: anyBusy, busy: busyKey === `ack-${topAlarm.id.id}` }}
-              disabled={anyBusy}
-              onPress={() => void handleAckTopAlarm(topAlarm.id.id)}
-              android_ripple={{ color: t.colors.ripple }}
-              style={({ pressed }) => [
-                styles.alertAckBtn,
-                pressed && styles.pressed,
-                anyBusy && styles.disabled,
-              ]}
-            >
-              <Text style={styles.alertAckText}>Xác nhận</Text>
-            </Pressable>
-          </View>
-        )}
-
         {/* RPC Feedback Toast */}
         {feedback && (
           <View
@@ -307,15 +407,66 @@ export function FieldDashboardScreen({
           </View>
         )}
 
+        {/* City Operating Modes & Safety Score */}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Chế độ</Text>
+            <StatusBadge
+              label={`An toàn ${cityMetrics.safetyScore}/100`}
+              tone={
+                cityMetrics.safetyLevel === "critical"
+                  ? "danger"
+                  : cityMetrics.safetyLevel === "warning"
+                  ? "warning"
+                  : "success"
+              }
+              compact
+            />
+          </View>
+          <View style={styles.scenarioWrap}>
+            {CITY_SCENES.map((scene) => {
+              const isCurrent = activeScene === scene.id;
+              const isCrit = scene.tone === "critical";
+              const isWarn = scene.tone === "warning";
+              return (
+                <Pressable
+                  key={scene.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Chế độ ${scene.label}`}
+                  accessibilityState={{ disabled: anyBusy, selected: isCurrent }}
+                  disabled={anyBusy}
+                  onPress={() => handleSelectScene(scene.id, scene.requiresConfirm)}
+                  android_ripple={{ color: isCurrent ? t.colors.rippleOnPrimary : t.colors.ripple }}
+                  style={({ pressed }) => [
+                    styles.scenarioBtn,
+                    isCrit && styles.scenarioBtnCrit,
+                    isWarn && styles.scenarioBtnWarn,
+                    isCurrent && styles.scenarioBtnActive,
+                    pressed && styles.pressed,
+                    anyBusy && styles.disabled,
+                  ]}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.3}
+                    style={[
+                      styles.scenarioBtnText,
+                      isCrit && styles.scenarioBtnTextCrit,
+                      isWarn && styles.scenarioBtnTextWarn,
+                      isCurrent && styles.scenarioBtnTextActive,
+                    ]}
+                  >
+                    {scene.shortLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         {/* Demo Scenario Triggers (Rule Chain Simulation) */}
         {demoMode && (
           <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>Mô phỏng tình huống</Text>
-                <Text style={styles.cardSubtitle}>Kiểm tra nhanh phản ứng tự động giữa các thiết bị</Text>
-              </View>
-            </View>
+            <Text style={styles.cardTitle}>Mô phỏng</Text>
             <View style={styles.scenarioWrap}>
               {DEMO_SCENARIOS.map((sc) => {
                 const isCrit = sc.tone === "critical";
@@ -360,8 +511,8 @@ export function FieldDashboardScreen({
           <View style={[styles.card, isWide && styles.cardHalf]}>
             <View style={styles.cardHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>Đèn đường Khu A</Text>
-                <Text style={styles.cardSubtitle}>Chiếu sáng đường chính</Text>
+                <Text style={styles.cardTitle}>Đèn đường</Text>
+                <Text style={styles.cardSubtitle}>Khu A</Text>
               </View>
               <StatusBadge
                 label={
@@ -387,6 +538,15 @@ export function FieldDashboardScreen({
                   {streetlight?.mode === "MANUAL" ? "Thủ công" : "Tự động"}
                 </Text>
               </View>
+            </View>
+
+            <View style={styles.metaStrip}>
+              <Text style={styles.metaText}>
+                Công suất: {streetlight?.powerWatts !== undefined ? `${streetlight.powerWatts.toFixed(1)} W` : "—"}
+              </Text>
+              <Text style={styles.metaText}>
+                Tiết kiệm: {streetlight?.energySavedWh !== undefined ? `${streetlight.energySavedWh.toFixed(2)} Wh` : "—"}
+              </Text>
             </View>
 
             <BrightnessSlider
@@ -468,18 +628,35 @@ export function FieldDashboardScreen({
                     />
                   )
                 ) : (
-                  <Text style={styles.btnSecondaryText}>Chế độ Tự động</Text>
+                  <Text style={styles.btnSecondaryText}>Tự động</Text>
                 )}
               </Pressable>
             </View>
+
+            {lightId && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ghi nhận kiểm tra Đèn đường Khu A"
+                onPress={() => openInspection(lightId, "Đèn đường Khu A")}
+                android_ripple={{ color: t.colors.ripple }}
+                style={({ pressed }) => [styles.inspectBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="clipboard-outline" size={15} color={t.colors.textSecondary} />
+                <Text style={styles.inspectBtnText} numberOfLines={1}>
+                  {inspections[lightId]
+                    ? `Kiểm tra: ${inspections[lightId].note}`
+                    : "Ghi nhận kiểm tra hiện trường"}
+                </Text>
+              </Pressable>
+            )}
           </View>
 
           {/* Card 2: Bãi đỗ xe Cổng 1 */}
           <View style={[styles.card, isWide && styles.cardHalf]}>
             <View style={styles.cardHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>Bãi đỗ xe Cổng 1</Text>
-                <Text style={styles.cardSubtitle}>Kiểm soát ra vào</Text>
+                <Text style={styles.cardTitle}>Bãi đỗ xe</Text>
+                <Text style={styles.cardSubtitle}>Cổng 1</Text>
               </View>
               <StatusBadge
                 label={parking?.occupied ? "Có xe" : "Trống"}
@@ -503,6 +680,15 @@ export function FieldDashboardScreen({
                     : "—"}
                 </Text>
               </View>
+            </View>
+
+            <View style={styles.metaStrip}>
+              <Text style={styles.metaText}>
+                Lượt xe hôm nay: {parking?.dailyVehicles ?? 0} lượt
+              </Text>
+              <Text style={styles.metaText}>
+                Đỗ TB: {parking?.avgDwellSec ? formatUptime(parking.avgDwellSec) : "—"}
+              </Text>
             </View>
 
             <View style={styles.btnGrid3}>
@@ -623,16 +809,33 @@ export function FieldDashboardScreen({
               ]}
             >
               <Ionicons name="warning-outline" size={16} color={t.colors.dangerText} />
-              <Text style={styles.btnDangerOutlineText}>Mở khẩn cấp rào chắn</Text>
+              <Text style={styles.btnDangerOutlineText}>Mở khẩn cấp</Text>
             </Pressable>
+
+            {parkingId && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ghi nhận kiểm tra Bãi đỗ xe Cổng 1"
+                onPress={() => openInspection(parkingId, "Bãi đỗ xe Cổng 1")}
+                android_ripple={{ color: t.colors.ripple }}
+                style={({ pressed }) => [styles.inspectBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="clipboard-outline" size={15} color={t.colors.textSecondary} />
+                <Text style={styles.inspectBtnText} numberOfLines={1}>
+                  {inspections[parkingId]
+                    ? `Kiểm tra: ${inspections[parkingId].note}`
+                    : "Ghi nhận kiểm tra hiện trường"}
+                </Text>
+              </Pressable>
+            )}
           </View>
 
           {/* Card 3: Trạm môi trường */}
           <View style={[styles.card, isWide && styles.cardFull]}>
             <View style={styles.cardHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>Trạm môi trường</Text>
-                <Text style={styles.cardSubtitle}>Quan trắc trung tâm</Text>
+                <Text style={styles.cardTitle}>Môi trường</Text>
+                <Text style={styles.cardSubtitle}>Trung tâm</Text>
               </View>
               <StatusBadge
                 label={
@@ -770,10 +973,27 @@ export function FieldDashboardScreen({
                     <ActivityIndicator size="small" color={t.colors.white} />
                   )
                 ) : (
-                  <Text style={styles.btnPrimaryText}>Đổi màn hình</Text>
+                  <Text style={styles.btnPrimaryText}>Đổi LCD</Text>
                 )}
               </Pressable>
             </View>
+
+            {envId && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Ghi nhận kiểm tra Trạm môi trường"
+                onPress={() => openInspection(envId, "Trạm môi trường Trung tâm")}
+                android_ripple={{ color: t.colors.ripple }}
+                style={({ pressed }) => [styles.inspectBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="clipboard-outline" size={15} color={t.colors.textSecondary} />
+                <Text style={styles.inspectBtnText} numberOfLines={1}>
+                  {inspections[envId]
+                    ? `Kiểm tra: ${inspections[envId].note}`
+                    : "Ghi nhận kiểm tra hiện trường"}
+                </Text>
+              </Pressable>
+            )}
           </View>
         </View>
 
@@ -806,7 +1026,7 @@ export function FieldDashboardScreen({
           ) : (
             <>
               <Ionicons name="refresh" size={16} color={t.colors.text} />
-              <Text style={styles.btnOutlineWideText}>Khôi phục toàn bộ chế độ Tự động</Text>
+              <Text style={styles.btnOutlineWideText}>Khôi phục Tự động</Text>
             </>
           )}
         </Pressable>
@@ -814,14 +1034,18 @@ export function FieldDashboardScreen({
         {/* Obsidian Gateway Footer Card (Stitch) */}
         <View style={styles.obsidianFooter}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.obsidianLabel}>Trạng thái kết nối</Text>
-            <Text style={styles.obsidianTitle}>Bộ điều khiển trung tâm</Text>
+            <Text style={styles.obsidianTitle}>Trạm trung tâm</Text>
             <Text style={styles.obsidianSub} numberOfLines={1}>
               {userEmail} · {formatRelativeAge(environment?.ts ?? parking?.ts ?? streetlight?.ts)}
             </Text>
             {environment?.uptimeSec !== undefined && (
               <Text style={styles.obsidianHealth} numberOfLines={1}>
-                Wi-Fi {environment.wifiRssi ?? 0} dBm · Hoạt động {formatUptime(environment.uptimeSec)} · Bộ nhớ {environment.freeHeapKb ?? 0} KB
+                Wi-Fi {environment.wifiRssi ?? 0} dBm · Hoạt động {formatUptime(environment.uptimeSec)} · Đệm {environment.bufferedCount ?? 0}
+              </Text>
+            )}
+            {environment?.sensorFault && (
+              <Text style={styles.obsidianFault} numberOfLines={1}>
+                {formatSensorFaultLabel(environment.faultDetail)}
               </Text>
             )}
           </View>
@@ -833,6 +1057,89 @@ export function FieldDashboardScreen({
           </View>
         </View>
       </View>
+
+      {/* Field Inspection Log Modal */}
+      <Modal
+        visible={Boolean(inspectTarget)}
+        transparent
+        animationType={reduceMotion ? "none" : "fade"}
+        onRequestClose={() => setInspectTarget(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalTitle}>Ghi nhận kiểm tra hiện trường</Text>
+                <Text style={styles.cardSubtitle}>{inspectTarget?.label}</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Đóng ghi nhận kiểm tra"
+                onPress={() => setInspectTarget(null)}
+                style={styles.dismissBtn}
+              >
+                <Ionicons name="close" size={20} color={t.colors.muted} />
+              </Pressable>
+            </View>
+
+            <View style={styles.scenarioWrap}>
+              {INSPECTION_PRESETS.map((preset) => (
+                <Pressable
+                  key={preset}
+                  accessibilityRole="button"
+                  onPress={() => setInspectNote(preset)}
+                  style={[
+                    styles.presetChip,
+                    inspectNote === preset && styles.presetChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.presetChipText,
+                      inspectNote === preset && styles.presetChipTextActive,
+                    ]}
+                  >
+                    {preset}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <TextInput
+              accessibilityLabel="Ghi chú kiểm tra"
+              value={inspectNote}
+              onChangeText={setInspectNote}
+              placeholder="Nhập ghi chú kiểm tra..."
+              placeholderTextColor={t.colors.muted}
+              multiline
+              style={styles.modalInput}
+            />
+
+            <View style={styles.btnGrid2}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setInspectTarget(null)}
+                style={styles.btnOutline}
+              >
+                <Text style={styles.btnOutlineText}>Hủy</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={savingInspect || !inspectNote.trim()}
+                onPress={() => void handleSaveInspection()}
+                style={[
+                  styles.btnPrimary,
+                  (savingInspect || !inspectNote.trim()) && styles.disabled,
+                ]}
+              >
+                <Text style={styles.btnPrimaryText}>
+                  {savingInspect ? "Đang lưu..." : "Lưu ghi nhận"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -1125,6 +1432,12 @@ function createStyles(t: AppTheme) {
       marginTop: 3,
       fontVariant: ["tabular-nums"],
     },
+    obsidianFault: {
+      fontSize: 11,
+      color: t.colors.inversePrimary,
+      fontWeight: "600",
+      marginTop: 2,
+    },
     scenarioWrap: {
       flexDirection: "row",
       flexWrap: "wrap",
@@ -1149,6 +1462,10 @@ function createStyles(t: AppTheme) {
       borderColor: t.colors.amberBorder,
       backgroundColor: t.colors.amberSoft,
     },
+    scenarioBtnActive: {
+      borderColor: t.colors.primary,
+      backgroundColor: t.colors.primary,
+    },
     scenarioBtnText: {
       fontSize: 12.5,
       fontWeight: "600",
@@ -1159,6 +1476,86 @@ function createStyles(t: AppTheme) {
     },
     scenarioBtnTextWarn: {
       color: t.colors.amberText,
+    },
+    scenarioBtnTextActive: {
+      color: t.colors.white,
+    },
+    inspectBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      minHeight: TOUCH_TARGET_MIN,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: t.radius.md,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surfaceLow,
+    },
+    inspectBtnText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: "500",
+      color: t.colors.textSecondary,
+    },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: "rgba(24, 28, 32, 0.58)",
+      justifyContent: "center",
+      padding: 20,
+    },
+    modalSheet: {
+      backgroundColor: t.colors.surface,
+      borderRadius: t.radius.lg,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      padding: 16,
+      gap: 14,
+    },
+    modalHeader: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 8,
+    },
+    modalTitle: {
+      fontSize: 16,
+      fontWeight: "700",
+      color: t.colors.text,
+    },
+    presetChip: {
+      minHeight: TOUCH_TARGET_MIN,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: t.radius.md,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surfaceLow,
+      justifyContent: "center",
+    },
+    presetChipActive: {
+      borderColor: t.colors.primary,
+      backgroundColor: t.colors.primarySoft,
+    },
+    presetChipText: {
+      fontSize: 12,
+      fontWeight: "500",
+      color: t.colors.text,
+    },
+    presetChipTextActive: {
+      color: t.isDark ? t.colors.inversePrimary : t.colors.primary,
+      fontWeight: "600",
+    },
+    modalInput: {
+      minHeight: 72,
+      borderRadius: t.radius.md,
+      borderWidth: 1,
+      borderColor: t.colors.border,
+      backgroundColor: t.colors.surfaceLow,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 13,
+      color: t.colors.text,
+      textAlignVertical: "top",
     },
     obsidianStatus: {
       flexDirection: "row",

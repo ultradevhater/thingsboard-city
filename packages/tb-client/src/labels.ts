@@ -3,8 +3,27 @@ export function formatDeviceLabel(name?: string): string {
   if (name === "Smart-Parking-01") return "Bãi đỗ xe Cổng 1";
   if (name === "Smart-Environment-01") return "Trạm môi trường Trung tâm";
   if (name === "SmartCity-Gateway-01") return "Bộ điều khiển trung tâm";
+  if (name === "SmartCity-District-01") return "Khu đô thị HVKTMM";
+  if (name === "Zone-A-Lighting") return "Khu A – Tuyến chiếu sáng";
+  if (name === "Zone-B-Parking") return "Khu B – Bãi đỗ xe thông minh";
+  if (name === "Zone-C-Environment") return "Khu C – Trạm môi trường & ngập lụt";
   if (name === "RuleChain" || name === "SYSTEM_AUTO") return "Hệ thống tự động";
   return name || "Thiết bị không xác định";
+}
+
+export function formatCitySceneLabel(sceneId?: string): string {
+  switch (sceneId) {
+    case "normal":
+      return "Vận hành chuẩn";
+    case "eco_night":
+      return "Tiết kiệm đêm";
+    case "peak_event":
+      return "Giờ cao điểm / Sự kiện";
+    case "emergency_evac":
+      return "Sơ tán khẩn cấp";
+    default:
+      return "Vận hành chuẩn";
+  }
 }
 
 export function formatAlarmTypeLabel(type?: string): string {
@@ -21,10 +40,29 @@ export function formatAlarmTypeLabel(type?: string): string {
       return "Kiểm tra còi báo động";
     case "LAMP_FAULT":
       return "Sự cố đèn đường";
+    case "SENSOR_FAULT":
+      return "Lỗi cảm biến phần cứng";
     case "OFFLINE":
       return "Mất kết nối thiết bị";
     default:
       return type ? type.replaceAll("_", " ") : "Cảnh báo hệ thống";
+  }
+}
+
+export function formatSensorFaultLabel(detail?: string): string {
+  switch (detail) {
+    case undefined:
+    case "":
+    case "OK":
+      return "Tất cả cảm biến bình thường";
+    case "DHT22":
+      return "Lỗi cảm biến nhiệt độ / độ ẩm";
+    case "HC-SR04":
+      return "Lỗi cảm biến khoảng cách bãi đỗ";
+    case "DHT22+HC-SR04":
+      return "Lỗi cảm biến nhiệt ẩm và khoảng cách";
+    default:
+      return "Phát hiện lỗi cảm biến phần cứng";
   }
 }
 
@@ -73,18 +111,30 @@ export function formatActionLabel(
     }
     case "setLcdPage":
       return "Đổi trang màn hình LCD";
+    case "getDiagnostics":
+      return "Kiểm tra chẩn đoán thiết bị";
+    case "rebootDevice":
+      return "Khởi động lại bộ điều khiển";
     case "restoreAutoMode":
       return "Khôi phục chế độ tự động";
     case "fire_gas":
       return "Phản ứng sự cố khí gas";
     case "flood":
       return "Phản ứng sự cố ngập nước";
+    case "sensor_fault":
+      return "Mô phỏng lỗi cảm biến";
     case "night_motion":
       return "Mô phỏng ban đêm";
     case "car_arrival":
       return "Mô phỏng xe vào cổng";
     case "normal":
-      return "Khôi phục trạng thái bình thường";
+      return "Vận hành chuẩn";
+    case "eco_night":
+      return "Bật chế độ tiết kiệm đêm";
+    case "peak_event":
+      return "Bật chế độ giờ cao điểm / sự kiện";
+    case "emergency_evac":
+      return "Kích hoạt chế độ sơ tán khẩn cấp";
     default:
       return "Điều khiển thiết bị";
   }
@@ -121,6 +171,18 @@ export function formatRpcResponseSummary(method: string, response: unknown): str
     case "setLcdPage": {
       if (r.page !== undefined) return `Đang hiển thị màn hình trang ${r.page}`;
       return "Đã đổi trang màn hình";
+    }
+    case "getDiagnostics": {
+      const fw = typeof r.firmwareVersion === "string" ? r.firmwareVersion : "1.2.0";
+      const buf = r.bufferedCount !== undefined ? Number(r.bufferedCount) : 0;
+      const faultText = formatSensorFaultLabel(
+        typeof r.faultDetail === "string" ? r.faultDetail : "OK"
+      );
+      return `Phiên bản ${fw} · Bộ đệm ngoại tuyến: ${buf} bản ghi · ${faultText}`;
+    }
+    case "rebootDevice": {
+      if (r.rebooting === true) return "Đã gửi lệnh khởi động lại bộ điều khiển";
+      return "Không thể khởi động lại thiết bị";
     }
     default:
       return "Đã thực thi thành công";

@@ -8,10 +8,13 @@ import {
   Loader2,
   Map as MapIcon,
   RefreshCw,
+  ShieldCheck,
+  Sliders,
   Thermometer,
   Volume2,
   VolumeX,
   Wind,
+  Zap,
 } from "lucide-react";
 import {
   CartesianGrid,
@@ -23,18 +26,25 @@ import {
   YAxis,
 } from "recharts";
 import {
+  CITY_SCENES,
   DEMO_SCENARIOS,
   SMART_CITY_DEVICES,
+  applyCityScene,
+  computeCityMetrics,
   formatAlarmTypeLabel,
+  formatCitySceneLabel,
   formatDeviceLabel,
+  formatSensorFaultLabel,
+  getActiveCityScene,
   isDemoClient,
   toNumber,
   triggerDemoScenario,
+  type CitySceneId,
   type DemoScenarioId,
   type TbTelemetryMap,
 } from "@smartcity/tb-client";
 import { CityMap, type CityMapPoint } from "../components/CityMap";
-import { NoticeBanner, SegmentedControl, StatusBadge, SurfaceCard } from "../components/ui";
+import { ModalDialog, NoticeBanner, SegmentedControl, StatusBadge, SurfaceCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { useSmartCityData } from "../hooks/useSmartCityData";
 import { formatTimeShort, resolveDeviceMeta } from "../lib/tb";
@@ -81,7 +91,7 @@ function formatUptime(sec: number): string {
 }
 
 export function OverviewPage() {
-  const { client } = useAuth();
+  const { client, user } = useAuth();
   const {
     registry,
     metaByDeviceId,
@@ -106,9 +116,82 @@ export function OverviewPage() {
   const [quickTemp, setQuickTemp] = useState<number>(SMART_CITY_DEVICES.environment.defaultConfig.tempAlarmThreshold);
   const [savingThreshold, setSavingThreshold] = useState(false);
 
+  // City operating modes
+  const [activeScene, setActiveScene] = useState<CitySceneId>("normal");
+  const [confirmEvacOpen, setConfirmEvacOpen] = useState(false);
+
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err" | "warn"; message: string } | null>(null);
   const demoMode = isDemoClient(client);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const t = window.setTimeout(() => setFeedback(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [feedback]);
+
+  const cityMetrics = useMemo(
+    () =>
+      computeCityMetrics({
+        streetlight,
+        parking,
+        environment,
+        alarms: activeAlarms,
+      }),
+    [activeAlarms, environment, parking, streetlight]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const loadScene = async () => {
+      try {
+        const saved = await getActiveCityScene(client, registry);
+        if (active && saved) {
+          setActiveScene(saved.sceneId);
+        }
+      } catch {
+        // Keep default scene state
+      }
+    };
+    void loadScene();
+    return () => {
+      active = false;
+    };
+  }, [client, registry]);
+
+  const executeCityScene = async (sceneId: CitySceneId, confirm = false) => {
+    setBusyKey(`scene-${sceneId}`);
+    setFeedback(null);
+    try {
+      const res = await applyCityScene(client, registry, sceneId, {
+        confirm,
+        actor: user?.email,
+      });
+      if (res.ok || res.partial) {
+        setActiveScene(sceneId);
+        await Promise.all([refresh(), refreshAlarms()]);
+      }
+      setFeedback({
+        type: res.ok ? "ok" : res.partial ? "warn" : "err",
+        message: res.summary,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        message: err instanceof Error ? err.message : "Không thể chuyển chế độ vận hành đô thị.",
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSelectScene = (sceneId: CitySceneId, requiresConfirm: boolean) => {
+    if (requiresConfirm) {
+      setConfirmEvacOpen(true);
+      return;
+    }
+    void executeCityScene(sceneId, false);
+  };
 
   const handleTriggerScenario = async (scenarioId: DemoScenarioId) => {
     setBusyKey(`sc-${scenarioId}`);
@@ -337,34 +420,61 @@ export function OverviewPage() {
     if (selectedKey === "streetlight") {
       return {
         name: "Đèn đường",
-        zone: "Khu A · Đường chính",
+        zone: "Khu A · Tuyến chiếu sáng",
         badge: streetlight?.lampOn ? `Đang bật (${streetlight.brightness}%)` : "Đang tắt",
         badgeVariant: streetlight?.lampOn ? ("warning" as const) : ("success" as const),
         metrics: [
           { label: "Ánh sáng", value: streetlight ? `${streetlight.lux.toFixed(0)} lux` : "—" },
           { label: "Chuyển động", value: streetlight ? (streetlight.motion ? "Có" : "Không") : "—" },
-          { label: "Độ sáng", value: streetlight ? `${streetlight.brightness}%` : "—" },
-          { label: "Chế độ", value: streetlight?.mode === "MANUAL" ? "Thủ công" : "Tự động" },
+          {
+            label: "Công suất",
+            value:
+              streetlight?.powerWatts !== undefined
+                ? `${streetlight.powerWatts.toFixed(1)} W (${streetlight.brightness}%)`
+                : streetlight
+                  ? `${streetlight.brightness}%`
+                  : "—",
+          },
+          {
+            label: "Tiết kiệm",
+            value:
+              streetlight?.energySavedWh !== undefined
+                ? `${streetlight.energySavedWh.toFixed(2)} Wh`
+                : streetlight?.mode === "MANUAL"
+                  ? "Thủ công"
+                  : "Tự động",
+          },
         ],
       };
     }
     if (selectedKey === "parking") {
       return {
         name: "Bãi đỗ xe",
-        zone: "Cổng 1",
+        zone: "Khu B · Cổng 1",
         badge: parking?.occupied ? "Có xe" : "Trống",
         badgeVariant: parking?.occupied ? ("warning" as const) : ("success" as const),
         metrics: [
           { label: "Khoảng cách", value: parking ? `${parking.distanceCm.toFixed(1)} cm` : "—" },
           { label: "Rào chắn", value: parking ? (parking.gateOpen ? `Mở (${parking.gateAngle}°)` : "Đóng") : "—" },
-          { label: "Chế độ", value: parking?.mode === "MANUAL" ? "Thủ công" : "Tự động" },
-          { label: "FSM", value: parking?.fsmState ?? "—" },
+          {
+            label: "Lượt xe",
+            value:
+              parking?.dailyVehicles !== undefined
+                ? `${parking.dailyVehicles} lượt`
+                : parking?.mode === "MANUAL"
+                  ? "Thủ công"
+                  : "Tự động",
+          },
+          {
+            label: "Chế độ",
+            value: parking?.mode === "MANUAL" ? "Thủ công" : "Tự động",
+          },
         ],
       };
     }
     return {
       name: "Trạm môi trường",
-      zone: "Trung tâm",
+      zone: "Khu C · Trung tâm",
       badge: environment?.alarmActive ? (environment.buzzerMuted ? "Đã tắt còi" : "Báo động") : "Ổn định",
       badgeVariant: environment?.alarmActive
         ? environment.buzzerMuted
@@ -389,9 +499,26 @@ export function OverviewPage() {
         <NoticeBanner tone="err">{error}</NoticeBanner>
       )}
       {feedback && (
-        <NoticeBanner tone={feedback.type} onClose={() => setFeedback(null)}>
-          {feedback.message}
-        </NoticeBanner>
+        <div
+          role={feedback.type === "err" ? "alert" : "status"}
+          className={`fixed left-1/2 top-20 z-40 flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-xl border px-4 py-2.5 text-sm font-medium ${
+            feedback.type === "ok"
+              ? "border-success/40 bg-success text-white"
+              : feedback.type === "warn"
+                ? "border-warning/40 bg-warning text-white"
+                : "border-light-error bg-light-error text-light-on-error"
+          }`}
+        >
+          <span className="truncate">{feedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Đóng thông báo"
+            className="shrink-0 rounded-sm px-1 text-xs opacity-90 hover:opacity-100"
+          >
+            ✕
+          </button>
+        </div>
       )}
 
       {/* Page Title & Filter Bar */}
@@ -422,17 +549,159 @@ export function OverviewPage() {
         </div>
       </div>
 
+      {/* City Operating Modes Bar (Live & Demo) */}
+      <SurfaceCard className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <Sliders className="h-4 w-4 shrink-0 text-light-primary" />
+          <p className="text-xs font-semibold text-light-on-surface">Chế độ</p>
+          <StatusBadge
+            label={formatCitySceneLabel(activeScene)}
+            variant={
+              activeScene === "emergency_evac"
+                ? "error"
+                : activeScene === "peak_event"
+                  ? "warning"
+                  : activeScene === "eco_night"
+                    ? "success"
+                    : "berry"
+            }
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {CITY_SCENES.map((scene) => {
+            const isCurrent = activeScene === scene.id;
+            const toneCls =
+              scene.tone === "critical"
+                ? isCurrent
+                  ? "border-light-error bg-light-error text-light-on-error"
+                  : "border-light-error/30 bg-light-error-container text-light-on-error-container hover:opacity-90"
+                : scene.tone === "warning"
+                  ? isCurrent
+                    ? "border-warning bg-warning text-white"
+                    : "border-warning/30 bg-warning-container text-on-warning-container hover:opacity-90"
+                  : scene.tone === "eco"
+                    ? isCurrent
+                      ? "border-success bg-success text-white"
+                      : "border-success/30 bg-success-container text-on-success-container hover:opacity-90"
+                    : isCurrent
+                      ? "border-light-primary bg-light-primary text-light-on-primary"
+                      : "border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container";
+            return (
+              <button
+                key={scene.id}
+                type="button"
+                disabled={busyKey !== null}
+                title={scene.description}
+                aria-pressed={isCurrent}
+                onClick={() => handleSelectScene(scene.id, scene.requiresConfirm)}
+                className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-xs font-medium transition-opacity disabled:opacity-50 ${toneCls}`}
+              >
+                {busyKey === `scene-${scene.id}` && <Loader2 className="h-3 w-3 animate-spin" />}
+                {scene.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+      </SurfaceCard>
+
+      {/* City Safety Score & Zone Health Strip */}
+      <SurfaceCard className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-light-outline-variant pb-3">
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="flex items-center gap-2.5">
+              <ShieldCheck
+                className={`h-5 w-5 ${
+                  cityMetrics.safetyLevel === "critical"
+                    ? "text-light-error"
+                    : cityMetrics.safetyLevel === "warning"
+                      ? "text-warning"
+                      : "text-success"
+                }`}
+              />
+              <div>
+                <span className="block text-[11px] font-medium text-light-on-surface-variant">
+                  An toàn
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="tabular-nums text-lg font-semibold text-light-on-surface">
+                    {cityMetrics.safetyScore}/100
+                  </span>
+                  <StatusBadge
+                    label={cityMetrics.safetyLabel}
+                    variant={
+                      cityMetrics.safetyLevel === "critical"
+                        ? "error"
+                        : cityMetrics.safetyLevel === "warning"
+                          ? "warning"
+                          : "success"
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 border-l border-light-outline-variant pl-5">
+              <Zap className="h-5 w-5 text-success" />
+              <div>
+                <span className="block text-[11px] font-medium text-light-on-surface-variant">
+                  Tiết kiệm
+                </span>
+                <span className="tabular-nums text-lg font-semibold text-light-on-surface">
+                  {cityMetrics.efficiencyPct}%
+                </span>
+                <span className="ml-2 font-mono text-xs text-light-on-surface-muted">
+                  {cityMetrics.energySavedWh.toFixed(2)} Wh
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+          {cityMetrics.zones.map((zone) => {
+            const active = selectedKey === zone.zoneKey;
+            const shortLabel =
+              zone.zoneKey === "streetlight"
+                ? "Khu A · Đèn đường"
+                : zone.zoneKey === "parking"
+                  ? "Khu B · Bãi đỗ xe"
+                  : "Khu C · Môi trường";
+            return (
+              <button
+                key={zone.zoneKey}
+                type="button"
+                onClick={() => setSelectedKey(zone.zoneKey)}
+                className={`flex flex-col gap-1 rounded-lg border p-3 text-left transition-colors ${
+                  active
+                    ? "border-light-primary bg-light-surface-container-low"
+                    : "border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-light-on-surface">{shortLabel}</span>
+                  <StatusBadge
+                    label={zone.statusLabel}
+                    variant={
+                      zone.status === "critical"
+                        ? "error"
+                        : zone.status === "warning"
+                          ? "warning"
+                          : "success"
+                    }
+                    dot
+                  />
+                </div>
+                <p className="text-[11px] text-light-on-surface-variant">{zone.detail}</p>
+              </button>
+            );
+          })}
+        </div>
+      </SurfaceCard>
+
       {/* 4-Column KPI Strip */}
       {demoMode && (
-        <SurfaceCard className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-light-on-surface">
-              Mô phỏng tình huống (Chế độ dùng thử)
-            </p>
-            <p className="text-[11px] text-light-on-surface-muted">
-              Kiểm tra nhanh phản ứng tự động giữa các khu vực
-            </p>
-          </div>
+        <SurfaceCard className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+          <p className="text-xs font-semibold text-light-on-surface">Mô phỏng</p>
           <div className="flex flex-wrap items-center gap-1.5">
             {DEMO_SCENARIOS.map((sc) => {
               const cls =
@@ -450,7 +719,7 @@ export function OverviewPage() {
                   onClick={() => void handleTriggerScenario(sc.id)}
                   className={`rounded-sm border px-2.5 py-1.5 text-xs font-medium transition-opacity disabled:opacity-50 ${cls}`}
                 >
-                  {sc.label}
+                  {sc.shortLabel}
                 </button>
               );
             })}
@@ -495,7 +764,7 @@ export function OverviewPage() {
 
         <SurfaceCard className="flex flex-col justify-between gap-3 p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-light-on-surface-variant">Nhiệt độ & Ẩm</span>
+            <span className="text-xs font-medium text-light-on-surface-variant">Nhiệt · Ẩm</span>
             <Thermometer className="h-4 w-4 text-light-on-surface-variant" />
           </div>
           <div className="flex items-baseline justify-between gap-2">
@@ -510,7 +779,7 @@ export function OverviewPage() {
 
         <SurfaceCard className="flex flex-col justify-between gap-3 p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-light-on-surface-variant">Không khí & Nước</span>
+            <span className="text-xs font-medium text-light-on-surface-variant">AQI · Nước</span>
             <Wind className="h-4 w-4 text-light-on-surface-variant" />
           </div>
           <div className="flex items-baseline justify-between gap-2">
@@ -533,7 +802,7 @@ export function OverviewPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant px-4 py-3">
               <div className="flex items-center gap-2">
                 <MapIcon className="h-4 w-4 text-light-primary" />
-                <h2 className="text-base font-semibold text-light-on-surface">Bản đồ thiết bị</h2>
+                <h2 className="text-base font-semibold text-light-on-surface">Bản đồ</h2>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {([
@@ -574,12 +843,7 @@ export function OverviewPage() {
           {/* Historical Dual Trend Card */}
           <SurfaceCard className="p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-light-on-surface">Nhiệt độ & Không khí</h2>
-                <p className="font-mono text-[11px] text-light-on-surface-variant">
-                  Smart-Environment-01
-                </p>
-              </div>
+              <h2 className="text-base font-semibold text-light-on-surface">Nhiệt độ & AQI</h2>
               <div className="flex items-center gap-2">
                 <SegmentedControl
                   ariaLabel="Khoảng thời gian biểu đồ"
@@ -683,7 +947,7 @@ export function OverviewPage() {
           {/* Quick RPC Actions for Selected Subsystem */}
           <div className="border-t border-dark-outline-variant pt-4">
             <span className="mb-2 block text-xs font-medium text-light-inverse-on-surface">
-              Điều khiển nhanh (RPC)
+              Điều khiển
             </span>
             {selectedKey === "streetlight" && (
               <div className="grid grid-cols-3 gap-1.5">
@@ -855,8 +1119,8 @@ export function OverviewPage() {
           {environment?.uptimeSec !== undefined && (
             <div className="space-y-2 border-t border-dark-outline-variant pt-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-light-inverse-on-surface">Trạm điều khiển trung tâm</span>
-                <span className="text-[11px] text-dark-on-surface-variant">ESP32 · Tự lưu cấu hình</span>
+                <span className="text-xs font-medium text-light-inverse-on-surface">Hub ESP32</span>
+                <span className="text-[11px] text-dark-on-surface-variant">NVS · WDT</span>
               </div>
               <div className="grid grid-cols-2 gap-2 rounded-lg bg-dark-surface-container-high p-2.5 text-[11px]">
                 <div>
@@ -883,6 +1147,24 @@ export function OverviewPage() {
                     {environment.mqttReconnects ?? 0}
                   </span>
                 </div>
+                <div>
+                  <span className="block text-dark-on-surface-variant">Bộ đệm</span>
+                  <span className="tabular-nums font-mono font-medium text-light-inverse-on-surface">
+                    {environment.bufferedCount ?? 0}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-dark-on-surface-variant">Cảm biến</span>
+                  <span
+                    className={`font-medium ${
+                      environment.sensorFault ? "text-light-inverse-primary" : "text-light-inverse-on-surface"
+                    }`}
+                  >
+                    {environment.sensorFault
+                      ? formatSensorFaultLabel(environment.faultDetail)
+                      : "Ổn định"}
+                  </span>
+                </div>
               </div>
             </div>
           )}
@@ -897,7 +1179,7 @@ export function OverviewPage() {
             </div>
             {activeAlarms.length === 0 ? (
               <div className="rounded-lg bg-dark-surface-container-high p-3 text-xs text-dark-on-surface-variant">
-                Hệ thống không có cảnh báo đang hoạt động.
+                Không có cảnh báo.
               </div>
             ) : (
               <div className="space-y-2">
@@ -945,6 +1227,36 @@ export function OverviewPage() {
           </div>
         </aside>
       </section>
+      {/* Emergency Evacuation Confirmation Modal */}
+      <ModalDialog
+        open={confirmEvacOpen}
+        title="Sơ tán khẩn cấp?"
+        onClose={() => setConfirmEvacOpen(false)}
+      >
+        <p className="text-sm text-light-on-surface-variant">
+          Mở khẩn rào chắn 90°, bật đèn 100% và kích hoạt còi cảnh báo.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmEvacOpen(false)}
+            className="rounded-lg border border-light-outline-variant px-4 py-2 text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            disabled={busyKey !== null}
+            onClick={() => {
+              setConfirmEvacOpen(false);
+              void executeCityScene("emergency_evac", true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-light-error px-4 py-2 text-xs font-semibold text-light-on-error hover:opacity-90 disabled:opacity-60"
+          >
+            Xác nhận sơ tán
+          </button>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

@@ -1,5 +1,8 @@
 import type { ThingsBoardClient } from "./client.js";
 import type {
+  DiagnosticsResponse,
+  RebootDeviceParams,
+  RebootDeviceResponse,
   RpcCallResult,
   SetAlarmParams,
   SetAlarmResponse,
@@ -73,6 +76,21 @@ export class RpcApi {
 
   public getState<T = Record<string, unknown>>(deviceId: string): Promise<RpcCallResult<T>> {
     return this.callTwoWay<T>(deviceId, "getState", {});
+  }
+
+  public getDiagnostics(deviceId: string): Promise<RpcCallResult<DiagnosticsResponse>> {
+    return this.callTwoWay<DiagnosticsResponse>(deviceId, "getDiagnostics", {});
+  }
+
+  public rebootDevice(
+    deviceId: string,
+    params: RebootDeviceParams
+  ): Promise<RpcCallResult<RebootDeviceResponse>> {
+    return this.callTwoWay<RebootDeviceResponse>(
+      deviceId,
+      "rebootDevice",
+      params as unknown as Record<string, unknown>
+    );
   }
 
   public triggerEmergencyMode(ids: {

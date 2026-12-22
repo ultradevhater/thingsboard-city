@@ -11,6 +11,21 @@ export {
   type CreateDeviceInput,
 } from "./devices.js";
 export {
+  AssetsApi,
+  type ListAssetsParams,
+  type CreateAssetInput,
+} from "./assets.js";
+export {
+  CITY_SCENES,
+  getCitySceneMeta,
+  getActiveCityScene,
+  applyCityScene,
+} from "./scenes.js";
+export {
+  computeCityMetrics,
+  type ComputeCityMetricsInput,
+} from "./metrics.js";
+export {
   TelemetryApi,
   toNumber,
   toBoolean,
@@ -37,6 +52,8 @@ export {
 export {
   formatActionLabel,
   formatAlarmTypeLabel,
+  formatCitySceneLabel,
   formatDeviceLabel,
   formatRpcResponseSummary,
+  formatSensorFaultLabel,
 } from "./labels.js";

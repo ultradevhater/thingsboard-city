@@ -26,6 +26,7 @@
 #include <Preferences.h>
 #include <esp_task_wdt.h>
 #include <esp_idf_version.h>
+#include <time.h>
 #include <math.h>
 #include <string.h>
 
@@ -38,8 +39,18 @@ const char* TB_MQTT_HOST      = "mqtt.thingsboard.cloud";
 const uint16_t TB_MQTT_PORT   = 1883;
 const char* TB_GATEWAY_TOKEN  = "YOUR_THINGSBOARD_GATEWAY_TOKEN";
 const char* TB_TOKEN_DEFAULT  = "YOUR_THINGSBOARD_GATEWAY_TOKEN";
-const char* FIRMWARE_VERSION  = "1.1.0";
-constexpr uint32_t WDT_TIMEOUT_SEC = 10;
+const char* FW_TITLE          = "SmartCity-Hub-ESP32";
+const char* FIRMWARE_VERSION  = "1.2.0";
+constexpr uint32_t WDT_TIMEOUT_SEC       = 10;
+constexpr float    LIGHT_RATED_WATTS     = 60.0f;
+constexpr size_t   OFFLINE_BUF_CAP       = 24;
+constexpr unsigned long OFFLINE_FLUSH_GAP_MS = 400;
+constexpr unsigned long NVS_METRICS_SAVE_MS  = 60000;
+constexpr unsigned long OCCUPIED_DEBOUNCE_MS = 1000;
+constexpr uint8_t  DHT_FAULT_STREAK      = 3;
+constexpr uint8_t  HC_FAULT_STREAK       = 5;
+constexpr unsigned long REBOOT_DELAY_MS  = 500;
+constexpr time_t   NTP_VALID_EPOCH       = 1704067200; // 2024-01-01T00:00:00Z
 
 const char* DEV_LIGHT         = "Smart-Streetlight-01";
 const char* TYPE_LIGHT        = "SmartStreetlight";
@@ -166,17 +177,28 @@ struct StreetlightRuntime {
   float         lux             = 600.0f;
   bool          motion          = false;
   unsigned long lastMotionMs    = 0;
+  float         powerWatts      = 0.0f;
+  float         energySavedWh   = 0.0f;
+  unsigned long lastEnergyMs    = 0;
 };
 
 struct ParkingRuntime {
-  ParkingState  state            = ParkingState::VACANT_CLOSED;
-  bool          autoMode         = true;
-  float         distanceCm       = 80.0f;
-  bool          occupied         = false;
-  bool          gateOpen         = false;
-  int           gateAngle        = 0;
-  unsigned long gateOpenedMs     = 0;
-  bool          sawCarWhileOpen  = false;
+  ParkingState  state              = ParkingState::VACANT_CLOSED;
+  bool          autoMode           = true;
+  float         distanceCm         = 80.0f;
+  bool          occupied           = false;
+  bool          gateOpen           = false;
+  int           gateAngle          = 0;
+  unsigned long gateOpenedMs       = 0;
+  bool          sawCarWhileOpen    = false;
+  uint32_t      dailyVehicles      = 0;
+  uint32_t      avgDwellSec        = 0;
+  uint32_t      completedSessions  = 0;
+  uint64_t      totalDwellSec      = 0;
+  bool          occInitialized     = false;
+  bool          rawOccupied        = false;
+  unsigned long rawOccupiedSinceMs = 0;
+  unsigned long occupiedSinceMs    = 0;
 };
 
 struct EnvironmentRuntime {
@@ -191,6 +213,50 @@ struct EnvironmentRuntime {
   unsigned long lastBuzzerFlipMs = 0;
   unsigned long testAlarmUntilMs = 0;
   uint8_t       lcdPage          = 0; // 0: Streetlight, 1: Parking, 2: Environment
+  uint8_t       dhtFailCount     = 0;
+  uint8_t       hcTimeoutCount   = 0;
+  bool          dhtFault         = false;
+  bool          ultrasonicFault  = false;
+  bool          sensorFault      = false;
+  char          faultDetail[24]  = "OK";
+};
+
+struct OfflineTelemetryFrame {
+  uint64_t      epochMs;
+  unsigned long capturedMs;
+  // Streetlight
+  float         lux;
+  bool          motion;
+  bool          lampOn;
+  uint8_t       brightness;
+  bool          lightAuto;
+  LightState    lightState;
+  float         powerWatts;
+  float         energySavedWh;
+  // Parking
+  float         distanceCm;
+  bool          occupied;
+  bool          gateOpen;
+  int16_t       gateAngle;
+  bool          parkAuto;
+  ParkingState  parkState;
+  uint32_t      dailyVehicles;
+  uint32_t      avgDwellSec;
+  // Environment
+  float         temperature;
+  float         humidity;
+  int16_t       aqi;
+  uint8_t       waterLevelPct;
+  bool          alarmActive;
+  bool          buzzerMuted;
+  uint8_t       lcdPage;
+  EnvState      envState;
+  int8_t        wifiRssi;
+  uint32_t      uptimeSec;
+  uint16_t      freeHeapKb;
+  uint32_t      mqttReconnects;
+  bool          sensorFault;
+  char          faultDetail[24];
 };
 
 // ============================================================================
@@ -218,11 +284,25 @@ unsigned long lastTelemMs      = 0;
 unsigned long lastWifiRetryMs  = 0;
 unsigned long lastMqttRetryMs  = 0;
 
-bool telemetryDirty     = true;
-bool offlineNoticeShown = false;
-bool wifiWasConnected   = false;
+bool telemetryDirty       = true;
+bool offlineNoticeShown   = false;
+bool wifiWasConnected     = false;
 bool mqttHasConnectedOnce = false;
 uint32_t mqttReconnects   = 0;
+
+bool          ntpConfigured        = false;
+bool          rebootScheduled      = false;
+unsigned long rebootAtMs           = 0;
+unsigned long lastMetricsSaveMs    = 0;
+float         lastSavedEnergyWh    = 0.0f;
+uint32_t      lastSavedDailyVeh    = 0;
+uint32_t      lastSavedAvgDwell    = 0;
+
+OfflineTelemetryFrame offlineBuf[OFFLINE_BUF_CAP];
+size_t        offlineHead          = 0;
+size_t        offlineCount         = 0;
+unsigned long lastOfflineCaptureMs = 0;
+unsigned long lastOfflineFlushMs   = 0;
 
 // ============================================================================
 // 6. HELPERS & STATE NAME FORMATTERS
@@ -296,8 +376,40 @@ void printLcdLine(uint8_t row, const char* text) {
 }
 
 // ============================================================================
-// 7. SENSOR ACQUISITION (NON-BLOCKING)
+// 7. SENSOR ACQUISITION & FAULT DIAGNOSTICS (NON-BLOCKING)
 // ============================================================================
+uint64_t getEpochMs() {
+  time_t nowSec = time(nullptr);
+  if (nowSec >= NTP_VALID_EPOCH) {
+    return (uint64_t)nowSec * 1000ULL;
+  }
+  return 0;
+}
+
+void updateFaultSummary() {
+  bool prevFault = envSys.sensorFault;
+  char prevDetail[24];
+  strncpy(prevDetail, envSys.faultDetail, sizeof(prevDetail) - 1);
+  prevDetail[sizeof(prevDetail) - 1] = '\0';
+
+  envSys.sensorFault = envSys.dhtFault || envSys.ultrasonicFault;
+  if (envSys.dhtFault && envSys.ultrasonicFault) {
+    strncpy(envSys.faultDetail, "DHT22+HC-SR04", sizeof(envSys.faultDetail) - 1);
+  } else if (envSys.dhtFault) {
+    strncpy(envSys.faultDetail, "DHT22", sizeof(envSys.faultDetail) - 1);
+  } else if (envSys.ultrasonicFault) {
+    strncpy(envSys.faultDetail, "HC-SR04", sizeof(envSys.faultDetail) - 1);
+  } else {
+    strncpy(envSys.faultDetail, "OK", sizeof(envSys.faultDetail) - 1);
+  }
+  envSys.faultDetail[sizeof(envSys.faultDetail) - 1] = '\0';
+
+  if (envSys.sensorFault != prevFault || strcmp(envSys.faultDetail, prevDetail) != 0) {
+    Serial.printf("[DIAG] Sensor fault state -> %s\n", envSys.faultDetail);
+    telemetryDirty = true;
+  }
+}
+
 float readLux() {
   int raw = analogRead(PIN_LDR);
   if (raw <= 1)    return 10000.0f;
@@ -311,7 +423,7 @@ float readLux() {
   return clampFloat(lux, 0.0f, 10000.0f);
 }
 
-float readDistanceCm() {
+float readDistanceCm(bool& timedOut) {
   digitalWrite(PIN_TRIG, LOW);
   delayMicroseconds(2);
   digitalWrite(PIN_TRIG, HIGH);
@@ -320,8 +432,10 @@ float readDistanceCm() {
 
   unsigned long duration = pulseIn(PIN_ECHO, HIGH, PULSE_TIMEOUT_US);
   if (duration == 0) {
+    timedOut = true;
     return 400.0f; // Out of range / echo timeout
   }
+  timedOut = false;
   return clampFloat((duration * 0.0343f) / 2.0f, 0.0f, 400.0f);
 }
 
@@ -335,20 +449,35 @@ void pollSensors(unsigned long now) {
       lightSys.lastMotionMs = now;
     }
 
-    parkSys.distanceCm = readDistanceCm();
+    bool hcTimeout = false;
+    parkSys.distanceCm = readDistanceCm(hcTimeout);
+    if (hcTimeout) {
+      if (envSys.hcTimeoutCount < 255) envSys.hcTimeoutCount++;
+    } else {
+      envSys.hcTimeoutCount = 0;
+    }
+    envSys.ultrasonicFault = (envSys.hcTimeoutCount >= HC_FAULT_STREAK);
 
     int mq2Raw   = analogRead(PIN_MQ2);
     int floodRaw = analogRead(PIN_FLOOD);
     envSys.aqi           = clampInt((int)lroundf((mq2Raw / 4095.0f) * 1000.0f), 0, 1000);
     envSys.waterLevelPct = clampInt((int)lroundf((floodRaw / 4095.0f) * 100.0f), 0, 100);
+    updateFaultSummary();
   }
 
   if ((now - lastDhtMs) >= DHT_INTERVAL_MS) {
     lastDhtMs = now;
     float t = dht.readTemperature();
     float h = dht.readHumidity();
-    if (!isnan(t)) envSys.temperature = t;
-    if (!isnan(h)) envSys.humidity = h;
+    if (isnan(t) || isnan(h)) {
+      if (envSys.dhtFailCount < 255) envSys.dhtFailCount++;
+    } else {
+      envSys.dhtFailCount = 0;
+      envSys.temperature  = t;
+      envSys.humidity     = h;
+    }
+    envSys.dhtFault = (envSys.dhtFailCount >= DHT_FAULT_STREAK);
+    updateFaultSummary();
   }
 }
 
@@ -388,6 +517,17 @@ void updateStreetlight(unsigned long now) {
   int pwm = map(lightSys.brightness, 0, 100, 0, 255);
   analogWrite(PIN_LAMP_LED, pwm);
 
+  // Edge power & dark-hours energy savings KPI (60W luminaire baseline)
+  lightSys.powerWatts = LIGHT_RATED_WATTS * (lightSys.brightness / 100.0f);
+  if (lightSys.lastEnergyMs > 0) {
+    unsigned long dtMs = now - lightSys.lastEnergyMs;
+    if (dtMs > 0 && dtMs <= 10000UL && lightSys.lux < cfg.luxThreshold && lightSys.brightness < 100) {
+      float savedRatio = (100.0f - (float)lightSys.brightness) / 100.0f;
+      lightSys.energySavedWh += LIGHT_RATED_WATTS * savedRatio * ((float)dtMs / 3600000.0f);
+    }
+  }
+  lightSys.lastEnergyMs = now;
+
   if (lightSys.state != prevState || lightSys.brightness != prevBright || lightSys.lampOn != prevLampOn) {
     telemetryDirty = true;
   }
@@ -404,7 +544,36 @@ void updateParking(unsigned long now) {
   bool         prevOccupied = parkSys.occupied;
   bool         prevGateOpen = parkSys.gateOpen;
 
-  parkSys.occupied = (parkSys.distanceCm < cfg.occupiedDistanceCm);
+  // Debounce slot occupancy (1s) and compute vehicle & dwell KPIs
+  bool nextRawOcc = (parkSys.distanceCm < cfg.occupiedDistanceCm);
+  if (!parkSys.occInitialized) {
+    parkSys.occInitialized     = true;
+    parkSys.rawOccupied        = nextRawOcc;
+    parkSys.rawOccupiedSinceMs = now;
+    parkSys.occupied           = nextRawOcc;
+    parkSys.occupiedSinceMs    = nextRawOcc ? now : 0;
+  } else {
+    if (nextRawOcc != parkSys.rawOccupied) {
+      parkSys.rawOccupied        = nextRawOcc;
+      parkSys.rawOccupiedSinceMs = now;
+    }
+    if (parkSys.rawOccupied != parkSys.occupied && (now - parkSys.rawOccupiedSinceMs) >= OCCUPIED_DEBOUNCE_MS) {
+      parkSys.occupied = parkSys.rawOccupied;
+      if (parkSys.occupied) {
+        parkSys.dailyVehicles++;
+        parkSys.occupiedSinceMs = now;
+        Serial.printf("[PARKING] Vehicle entered (dailyVehicles=%u)\n", (unsigned)parkSys.dailyVehicles);
+      } else if (parkSys.occupiedSinceMs > 0) {
+        unsigned long dwellSec = (now - parkSys.occupiedSinceMs) / 1000UL;
+        if (dwellSec < 1UL) dwellSec = 1UL;
+        parkSys.totalDwellSec += dwellSec;
+        parkSys.completedSessions++;
+        parkSys.avgDwellSec = (uint32_t)(parkSys.totalDwellSec / parkSys.completedSessions);
+        parkSys.occupiedSinceMs = 0;
+        Serial.printf("[PARKING] Vehicle exited (dwell=%lus avg=%us)\n", dwellSec, (unsigned)parkSys.avgDwellSec);
+      }
+    }
+  }
 
   // Update slot status LEDs
   digitalWrite(PIN_LED_VACANT,   parkSys.occupied ? LOW  : HIGH);
@@ -592,6 +761,8 @@ void updateLcd(unsigned long now) {
 
   if (envSys.alarmActive) {
     snprintf(line0, sizeof(line0), "!! CANH BAO !!");
+  } else if (envSys.sensorFault && envSys.lcdPage == 2) {
+    snprintf(line0, sizeof(line0), "ERR:%-12.12s", envSys.faultDetail);
   }
 
   printLcdLine(0, line0);
@@ -602,21 +773,25 @@ void updateLcd(unsigned long now) {
 // 10. THINGSBOARD MQTT GATEWAY COMMUNICATION
 // ============================================================================
 void populateLightTelemetry(JsonObject obj) {
-  obj["lux"]        = roundf(lightSys.lux * 10.0f) / 10.0f;
-  obj["motion"]     = lightSys.motion;
-  obj["lampOn"]     = lightSys.lampOn;
-  obj["brightness"] = lightSys.brightness;
-  obj["mode"]       = lightSys.autoMode ? "AUTO" : "MANUAL";
-  obj["fsmState"]   = lightStateName(lightSys.state);
+  obj["lux"]           = roundf(lightSys.lux * 10.0f) / 10.0f;
+  obj["motion"]        = lightSys.motion;
+  obj["lampOn"]        = lightSys.lampOn;
+  obj["brightness"]    = lightSys.brightness;
+  obj["mode"]          = lightSys.autoMode ? "AUTO" : "MANUAL";
+  obj["fsmState"]      = lightStateName(lightSys.state);
+  obj["powerWatts"]    = roundf(lightSys.powerWatts * 10.0f) / 10.0f;
+  obj["energySavedWh"] = roundf(lightSys.energySavedWh * 100.0f) / 100.0f;
 }
 
 void populateParkingTelemetry(JsonObject obj) {
-  obj["distanceCm"] = roundf(parkSys.distanceCm * 10.0f) / 10.0f;
-  obj["occupied"]   = parkSys.occupied;
-  obj["gateOpen"]   = parkSys.gateOpen;
-  obj["gateAngle"]  = parkSys.gateAngle;
-  obj["mode"]       = parkSys.autoMode ? "AUTO" : "MANUAL";
-  obj["fsmState"]   = parkingStateName(parkSys.state);
+  obj["distanceCm"]    = roundf(parkSys.distanceCm * 10.0f) / 10.0f;
+  obj["occupied"]      = parkSys.occupied;
+  obj["gateOpen"]      = parkSys.gateOpen;
+  obj["gateAngle"]     = parkSys.gateAngle;
+  obj["mode"]          = parkSys.autoMode ? "AUTO" : "MANUAL";
+  obj["fsmState"]      = parkingStateName(parkSys.state);
+  obj["dailyVehicles"] = parkSys.dailyVehicles;
+  obj["avgDwellSec"]   = parkSys.avgDwellSec;
 }
 
 void populateEnvTelemetry(JsonObject obj) {
@@ -632,6 +807,145 @@ void populateEnvTelemetry(JsonObject obj) {
   obj["uptimeSec"]      = (uint32_t)(millis() / 1000UL);
   obj["freeHeapKb"]     = (uint32_t)(ESP.getFreeHeap() / 1024UL);
   obj["mqttReconnects"] = mqttReconnects;
+  obj["bufferedCount"]  = (uint32_t)offlineCount;
+  obj["sensorFault"]    = envSys.sensorFault;
+  obj["faultDetail"]    = envSys.faultDetail;
+}
+
+void populateFrameObjects(const OfflineTelemetryFrame& f, JsonObject lObj, JsonObject pObj, JsonObject eObj) {
+  lObj["lux"]           = roundf(f.lux * 10.0f) / 10.0f;
+  lObj["motion"]        = f.motion;
+  lObj["lampOn"]        = f.lampOn;
+  lObj["brightness"]    = f.brightness;
+  lObj["mode"]          = f.lightAuto ? "AUTO" : "MANUAL";
+  lObj["fsmState"]      = lightStateName(f.lightState);
+  lObj["powerWatts"]    = roundf(f.powerWatts * 10.0f) / 10.0f;
+  lObj["energySavedWh"] = roundf(f.energySavedWh * 100.0f) / 100.0f;
+
+  pObj["distanceCm"]    = roundf(f.distanceCm * 10.0f) / 10.0f;
+  pObj["occupied"]      = f.occupied;
+  pObj["gateOpen"]      = f.gateOpen;
+  pObj["gateAngle"]     = f.gateAngle;
+  pObj["mode"]          = f.parkAuto ? "AUTO" : "MANUAL";
+  pObj["fsmState"]      = parkingStateName(f.parkState);
+  pObj["dailyVehicles"] = f.dailyVehicles;
+  pObj["avgDwellSec"]   = f.avgDwellSec;
+
+  eObj["temperature"]    = roundf(f.temperature * 10.0f) / 10.0f;
+  eObj["humidity"]       = roundf(f.humidity * 10.0f) / 10.0f;
+  eObj["aqi"]            = f.aqi;
+  eObj["waterLevelPct"]  = f.waterLevelPct;
+  eObj["alarmActive"]    = f.alarmActive;
+  eObj["buzzerMuted"]    = f.buzzerMuted;
+  eObj["lcdPage"]        = f.lcdPage;
+  eObj["fsmState"]       = envStateName(f.envState);
+  eObj["wifiRssi"]       = f.wifiRssi;
+  eObj["uptimeSec"]      = f.uptimeSec;
+  eObj["freeHeapKb"]     = f.freeHeapKb;
+  eObj["mqttReconnects"] = f.mqttReconnects;
+  eObj["bufferedCount"]  = (uint32_t)offlineCount;
+  eObj["sensorFault"]    = f.sensorFault;
+  eObj["faultDetail"]    = f.faultDetail;
+}
+
+void enqueueOfflineFrame(unsigned long now) {
+  OfflineTelemetryFrame f;
+  f.epochMs        = getEpochMs();
+  f.capturedMs     = now;
+  f.lux            = lightSys.lux;
+  f.motion         = lightSys.motion;
+  f.lampOn         = lightSys.lampOn;
+  f.brightness     = (uint8_t)clampInt(lightSys.brightness, 0, 100);
+  f.lightAuto      = lightSys.autoMode;
+  f.lightState     = lightSys.state;
+  f.powerWatts     = lightSys.powerWatts;
+  f.energySavedWh  = lightSys.energySavedWh;
+
+  f.distanceCm     = parkSys.distanceCm;
+  f.occupied       = parkSys.occupied;
+  f.gateOpen       = parkSys.gateOpen;
+  f.gateAngle      = (int16_t)parkSys.gateAngle;
+  f.parkAuto       = parkSys.autoMode;
+  f.parkState      = parkSys.state;
+  f.dailyVehicles  = parkSys.dailyVehicles;
+  f.avgDwellSec    = parkSys.avgDwellSec;
+
+  f.temperature    = envSys.temperature;
+  f.humidity       = envSys.humidity;
+  f.aqi            = (int16_t)clampInt(envSys.aqi, 0, 1000);
+  f.waterLevelPct  = (uint8_t)clampInt(envSys.waterLevelPct, 0, 100);
+  f.alarmActive    = envSys.alarmActive;
+  f.buzzerMuted    = envSys.buzzerMuted;
+  f.lcdPage        = envSys.lcdPage;
+  f.envState       = envSys.state;
+  f.wifiRssi       = (WiFi.status() == WL_CONNECTED) ? (int8_t)WiFi.RSSI() : 0;
+  f.uptimeSec      = (uint32_t)(now / 1000UL);
+  f.freeHeapKb     = (uint16_t)(ESP.getFreeHeap() / 1024UL);
+  f.mqttReconnects = mqttReconnects;
+  f.sensorFault    = envSys.sensorFault;
+  strncpy(f.faultDetail, envSys.faultDetail, sizeof(f.faultDetail) - 1);
+  f.faultDetail[sizeof(f.faultDetail) - 1] = '\0';
+
+  size_t writeIdx = (offlineHead + offlineCount) % OFFLINE_BUF_CAP;
+  offlineBuf[writeIdx] = f;
+  if (offlineCount < OFFLINE_BUF_CAP) {
+    offlineCount++;
+  } else {
+    offlineHead = (offlineHead + 1) % OFFLINE_BUF_CAP; // Overwrite oldest
+  }
+  Serial.printf("[BUF] Offline snapshot queued (%u/%u)\n", (unsigned)offlineCount, (unsigned)OFFLINE_BUF_CAP);
+}
+
+void flushOneOfflineFrame(unsigned long now) {
+  if (!mqtt.connected() || offlineCount == 0) return;
+  if ((now - lastOfflineFlushMs) < OFFLINE_FLUSH_GAP_MS) return;
+
+  const OfflineTelemetryFrame& f = offlineBuf[offlineHead];
+  uint64_t ts = f.epochMs;
+  if (ts == 0) {
+    uint64_t nowEpoch = getEpochMs();
+    if (nowEpoch > 0) {
+      unsigned long ageMs = now - f.capturedMs;
+      ts = (nowEpoch > ageMs) ? (nowEpoch - ageMs) : 0;
+    }
+  }
+
+  JsonDocument doc;
+  JsonObject lObj, pObj, eObj;
+  if (ts > 0) {
+    JsonObject lWrap = doc[DEV_LIGHT].to<JsonArray>().add<JsonObject>();
+    lWrap["ts"] = ts;
+    lObj = lWrap["values"].to<JsonObject>();
+
+    JsonObject pWrap = doc[DEV_PARKING].to<JsonArray>().add<JsonObject>();
+    pWrap["ts"] = ts;
+    pObj = pWrap["values"].to<JsonObject>();
+
+    JsonObject eWrap = doc[DEV_ENV].to<JsonArray>().add<JsonObject>();
+    eWrap["ts"] = ts;
+    eObj = eWrap["values"].to<JsonObject>();
+  } else {
+    lObj = doc[DEV_LIGHT].to<JsonArray>().add<JsonObject>();
+    pObj = doc[DEV_PARKING].to<JsonArray>().add<JsonObject>();
+    eObj = doc[DEV_ENV].to<JsonArray>().add<JsonObject>();
+  }
+
+  populateFrameObjects(f, lObj, pObj, eObj);
+  eObj["bufferedCount"] = (uint32_t)(offlineCount > 0 ? offlineCount - 1 : 0);
+
+  char payload[2048];
+  size_t len = serializeJson(doc, payload, sizeof(payload));
+  if (mqtt.publish(TOPIC_GW_TELEM, payload, len)) {
+    offlineHead = (offlineHead + 1) % OFFLINE_BUF_CAP;
+    offlineCount--;
+    lastOfflineFlushMs = now;
+    Serial.printf("[BUF] Flushed 1 frame (ts=%s, remaining=%u)\n",
+                  ts > 0 ? "NTP" : "flat",
+                  (unsigned)offlineCount);
+  } else {
+    lastOfflineFlushMs = now;
+    Serial.println("[BUF] Flush publish failed; will retry.");
+  }
 }
 
 // ============================================================================
@@ -651,9 +965,43 @@ void loadConfigFromNvs() {
   cfg.tempAlarmThreshold  = clampFloat(nvsPrefs.getFloat("tempThr",   cfg.tempAlarmThreshold), -20.0f, 80.0f);
   cfg.aqiAlarmThreshold   = clampInt(  nvsPrefs.getInt("aqiThr",      cfg.aqiAlarmThreshold),   50, 1000);
   cfg.floodAlarmThreshold = clampInt(  nvsPrefs.getInt("floodThr",    cfg.floodAlarmThreshold), 5, 100);
+
+  float savedWh = nvsPrefs.getFloat("energyWh", 0.0f);
+  if (isfinite(savedWh) && savedWh >= 0.0f) {
+    lightSys.energySavedWh = savedWh;
+  }
+  parkSys.dailyVehicles = nvsPrefs.getUInt("dailyVeh", 0);
+  parkSys.avgDwellSec   = nvsPrefs.getUInt("avgDwell", 0);
+  if (parkSys.avgDwellSec > 0) {
+    parkSys.completedSessions = 1;
+    parkSys.totalDwellSec     = parkSys.avgDwellSec;
+  }
+  lastSavedEnergyWh = lightSys.energySavedWh;
+  lastSavedDailyVeh = parkSys.dailyVehicles;
+  lastSavedAvgDwell = parkSys.avgDwellSec;
+
   nvsPrefs.end();
-  Serial.printf("[NVS] Loaded persisted thresholds (lux=%.1f temp=%.1f aqi=%d flood=%d%%)\n",
-                cfg.luxThreshold, cfg.tempAlarmThreshold, cfg.aqiAlarmThreshold, cfg.floodAlarmThreshold);
+  Serial.printf("[NVS] Loaded thresholds (lux=%.1f temp=%.1f aqi=%d flood=%d%%) & KPIs (saved=%.2fWh veh=%u avgDwell=%us)\n",
+                cfg.luxThreshold, cfg.tempAlarmThreshold, cfg.aqiAlarmThreshold, cfg.floodAlarmThreshold,
+                lightSys.energySavedWh, (unsigned)parkSys.dailyVehicles, (unsigned)parkSys.avgDwellSec);
+}
+
+void saveMetricsToNvs(bool force) {
+  bool changed = (fabsf(lightSys.energySavedWh - lastSavedEnergyWh) >= 0.01f) ||
+                 (parkSys.dailyVehicles != lastSavedDailyVeh) ||
+                 (parkSys.avgDwellSec != lastSavedAvgDwell);
+  if (!force && !changed) return;
+  if (!nvsPrefs.begin("smartcity", false)) return;
+  nvsPrefs.putFloat("energyWh", lightSys.energySavedWh);
+  nvsPrefs.putUInt("dailyVeh",  parkSys.dailyVehicles);
+  nvsPrefs.putUInt("avgDwell",  parkSys.avgDwellSec);
+  nvsPrefs.end();
+  lastSavedEnergyWh = lightSys.energySavedWh;
+  lastSavedDailyVeh = parkSys.dailyVehicles;
+  lastSavedAvgDwell = parkSys.avgDwellSec;
+  Serial.printf("[NVS] Saved KPIs (saved=%.2fWh veh=%u avgDwell=%us%s)\n",
+                lightSys.energySavedWh, (unsigned)parkSys.dailyVehicles, (unsigned)parkSys.avgDwellSec,
+                force ? " [forced]" : "");
 }
 
 void saveConfigKeyFloat(const char* nvsKey, float val) {
@@ -694,19 +1042,24 @@ void publishInitialClientAttributes() {
   JsonDocument doc;
   JsonObject l = doc[DEV_LIGHT].to<JsonObject>();
   l["firmwareVersion"] = FIRMWARE_VERSION;
+  l["fw_version"]      = FIRMWARE_VERSION;
   l["mode"]            = lightSys.autoMode ? "AUTO" : "MANUAL";
 
   JsonObject p = doc[DEV_PARKING].to<JsonObject>();
   p["firmwareVersion"] = FIRMWARE_VERSION;
+  p["fw_version"]      = FIRMWARE_VERSION;
   p["mode"]            = parkSys.autoMode ? "AUTO" : "MANUAL";
 
   JsonObject e = doc[DEV_ENV].to<JsonObject>();
   e["firmwareVersion"] = FIRMWARE_VERSION;
+  e["fw_title"]        = FW_TITLE;
+  e["fw_version"]      = FIRMWARE_VERSION;
+  e["fw_state"]        = "UPDATED";
   e["state"]           = envStateName(envSys.state);
   e["nvsPersisted"]    = true;
   e["watchdogSec"]     = WDT_TIMEOUT_SEC;
 
-  char payload[448];
+  char payload[768];
   serializeJson(doc, payload, sizeof(payload));
   mqtt.publish(TOPIC_GW_ATTR, payload);
 }
@@ -825,7 +1178,7 @@ void sendRpcResponse(const char* device, int rpcId, JsonDocument& dataDoc) {
   resp["id"]     = rpcId;
   resp["data"]   = dataDoc.as<JsonVariantConst>();
 
-  char payload[512];
+  char payload[768];
   serializeJson(resp, payload, sizeof(payload));
   mqtt.publish(TOPIC_GW_RPC, payload);
   Serial.printf("[RPC TX] %s\n", payload);
@@ -844,6 +1197,46 @@ void handleRpcCommand(JsonDocument& doc) {
 
   JsonDocument out;
   out["ok"] = false;
+
+  if (strcmp(method, "getDiagnostics") == 0) {
+    out["ok"]              = true;
+    out["firmwareVersion"] = FIRMWARE_VERSION;
+    out["fwTitle"]         = FW_TITLE;
+    out["uptimeSec"]       = (uint32_t)(millis() / 1000UL);
+    out["wifiRssi"]        = (WiFi.status() == WL_CONNECTED) ? WiFi.RSSI() : 0;
+    out["freeHeapKb"]      = (uint32_t)(ESP.getFreeHeap() / 1024UL);
+    out["mqttReconnects"]  = mqttReconnects;
+    out["nvsPersisted"]    = true;
+    out["watchdogSec"]     = WDT_TIMEOUT_SEC;
+    out["ntpSynced"]       = (getEpochMs() > 0);
+    out["bufferedCount"]   = (uint32_t)offlineCount;
+    out["sensorFault"]     = envSys.sensorFault;
+    out["faultDetail"]     = envSys.faultDetail;
+    out["energySavedWh"]   = roundf(lightSys.energySavedWh * 100.0f) / 100.0f;
+    out["dailyVehicles"]   = parkSys.dailyVehicles;
+    out["avgDwellSec"]     = parkSys.avgDwellSec;
+    sendRpcResponse(device, rpcId, out);
+    return;
+  }
+
+  if (strcmp(method, "rebootDevice") == 0) {
+    bool confirmed = params["confirm"].is<bool>() && params["confirm"].as<bool>();
+    if (!confirmed) {
+      out["ok"]    = false;
+      out["error"] = "Confirmation required (confirm: true)";
+      sendRpcResponse(device, rpcId, out);
+      return;
+    }
+    saveMetricsToNvs(true);
+    out["ok"]        = true;
+    out["rebooting"] = true;
+    out["delayMs"]   = REBOOT_DELAY_MS;
+    sendRpcResponse(device, rpcId, out);
+    rebootScheduled = true;
+    rebootAtMs      = millis() + REBOOT_DELAY_MS;
+    Serial.printf("[SYS] Reboot scheduled in %lums via RPC.\n", REBOOT_DELAY_MS);
+    return;
+  }
 
   if (strcmp(method, "getState") == 0) {
     out["ok"] = true;
@@ -1003,7 +1396,18 @@ void handleMqttMessage(char* topic, byte* payload, unsigned int length) {
 }
 
 void publishTelemetry(unsigned long now) {
-  if (!mqtt.connected()) return;
+  if (!mqtt.connected()) {
+    if ((now - lastOfflineCaptureMs) >= TELEM_INTERVAL_MS) {
+      lastOfflineCaptureMs = now;
+      enqueueOfflineFrame(now);
+    }
+    return;
+  }
+
+  if (offlineCount > 0) {
+    flushOneOfflineFrame(now);
+    return;
+  }
 
   bool periodicDue = (now - lastTelemMs) >= TELEM_INTERVAL_MS;
   bool dirtyDue    = telemetryDirty && ((now - lastTelemMs) >= TELEM_MIN_GAP_MS);
@@ -1022,17 +1426,20 @@ void publishTelemetry(unsigned long now) {
   JsonObject eObj = doc[DEV_ENV].to<JsonArray>().add<JsonObject>();
   populateEnvTelemetry(eObj);
 
-  char payload[1280];
+  char payload[2048];
   size_t len = serializeJson(doc, payload, sizeof(payload));
   if (mqtt.publish(TOPIC_GW_TELEM, payload, len)) {
-    Serial.printf("[TELEM] (%u bytes) L:%d%% P:%s(%0.fcm) E:T%.1f/AQI%d/FLD%d%%\n",
+    Serial.printf("[TELEM] (%u bytes) L:%d%%(%.1fW) P:%s(%0.fcm,veh=%u) E:T%.1f/AQI%d/FLD%d%%/FLT:%s\n",
                   (unsigned)len,
                   lightSys.brightness,
+                  lightSys.powerWatts,
                   parkSys.occupied ? "OCC" : "VAC",
                   parkSys.distanceCm,
+                  (unsigned)parkSys.dailyVehicles,
                   envSys.temperature,
                   envSys.aqi,
-                  envSys.waterLevelPct);
+                  envSys.waterLevelPct,
+                  envSys.faultDetail);
   } else {
     Serial.println("[TELEM] Publish failed (check buffer size / broker).");
   }
@@ -1053,6 +1460,11 @@ void maintainNetwork(unsigned long now) {
   if (!wifiWasConnected) {
     wifiWasConnected = true;
     Serial.printf("[WIFI] Connected! IP=%s\n", WiFi.localIP().toString().c_str());
+    if (!ntpConfigured) {
+      configTime(7 * 3600, 0, "pool.ntp.org", "time.nist.gov");
+      ntpConfigured = true;
+      Serial.println("[NTP] Requested time sync (UTC+7).");
+    }
   }
 
   // Run safely in local failsafe mode if placeholder token is unchanged
@@ -1156,7 +1568,7 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   mqtt.setServer(TB_MQTT_HOST, TB_MQTT_PORT);
-  mqtt.setBufferSize(2048);
+  mqtt.setBufferSize(3072);
   mqtt.setKeepAlive(60);
   mqtt.setCallback(handleMqttMessage);
 
@@ -1188,4 +1600,15 @@ void loop() {
   updateLcd(now);
   maintainNetwork(now);
   publishTelemetry(now);
+
+  if ((now - lastMetricsSaveMs) >= NVS_METRICS_SAVE_MS) {
+    lastMetricsSaveMs = now;
+    saveMetricsToNvs(false);
+  }
+
+  if (rebootScheduled && (long)(now - rebootAtMs) >= 0) {
+    Serial.println("[SYS] Executing scheduled ESP.restart()...");
+    Serial.flush();
+    ESP.restart();
+  }
 }
