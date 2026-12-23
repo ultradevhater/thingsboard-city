@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import {
   ThingsBoardClient,
   type TbAuthTokens,
@@ -6,34 +7,87 @@ import {
 } from "@smartcity/tb-client";
 
 const STORAGE_KEYS = {
-  tokens: "@smartcity/tb_tokens",
+  legacyTokens: "@smartcity/tb_tokens",
   host: "@smartcity/tb_host",
   email: "@smartcity/tb_email",
 } as const;
 
+// SecureStore keys allow only alphanumeric characters, ".", "-", and "_".
+// Splitting access & refresh tokens keeps each value well under the 2048-byte limit.
+const SECURE_ACCESS_TOKEN_KEY = "smartcity_tb_access_token";
+const SECURE_REFRESH_TOKEN_KEY = "smartcity_tb_refresh_token";
+
+const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
+
 export const DEFAULT_TB_HOST = "https://thingsboard.cloud";
 
-export class AsyncTokenStorage implements TokenStorage {
+function parseTokens(raw: string | null): TbAuthTokens | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<TbAuthTokens>;
+    if (typeof parsed.token === "string" && typeof parsed.refreshToken === "string") {
+      return { token: parsed.token, refreshToken: parsed.refreshToken };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export class SecureTokenStorage implements TokenStorage {
   public async getTokens(): Promise<TbAuthTokens | null> {
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEYS.tokens);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as Partial<TbAuthTokens>;
-      if (typeof parsed.token === "string" && typeof parsed.refreshToken === "string") {
-        return { token: parsed.token, refreshToken: parsed.refreshToken };
+      const secureAvailable = await SecureStore.isAvailableAsync();
+      if (secureAvailable) {
+        const [token, refreshToken] = await Promise.all([
+          SecureStore.getItemAsync(SECURE_ACCESS_TOKEN_KEY),
+          SecureStore.getItemAsync(SECURE_REFRESH_TOKEN_KEY),
+        ]);
+        if (token && refreshToken) {
+          return { token, refreshToken };
+        }
+
+        // One-time migration from legacy plaintext AsyncStorage entry
+        const legacy = parseTokens(await AsyncStorage.getItem(STORAGE_KEYS.legacyTokens));
+        if (legacy) {
+          await this.setTokens(legacy);
+          return legacy;
+        }
+        return null;
       }
-      return null;
+
+      // Fallback for platforms without SecureStore (e.g., web preview)
+      return parseTokens(await AsyncStorage.getItem(STORAGE_KEYS.legacyTokens));
     } catch {
       return null;
     }
   }
 
   public async setTokens(tokens: TbAuthTokens): Promise<void> {
-    await AsyncStorage.setItem(STORAGE_KEYS.tokens, JSON.stringify(tokens));
+    const secureAvailable = await SecureStore.isAvailableAsync();
+    if (secureAvailable) {
+      await Promise.all([
+        SecureStore.setItemAsync(SECURE_ACCESS_TOKEN_KEY, tokens.token, SECURE_STORE_OPTIONS),
+        SecureStore.setItemAsync(SECURE_REFRESH_TOKEN_KEY, tokens.refreshToken, SECURE_STORE_OPTIONS),
+      ]);
+      await AsyncStorage.removeItem(STORAGE_KEYS.legacyTokens);
+      return;
+    }
+
+    await AsyncStorage.setItem(STORAGE_KEYS.legacyTokens, JSON.stringify(tokens));
   }
 
   public async clearTokens(): Promise<void> {
-    await AsyncStorage.removeItem(STORAGE_KEYS.tokens);
+    const secureAvailable = await SecureStore.isAvailableAsync();
+    if (secureAvailable) {
+      await Promise.all([
+        SecureStore.deleteItemAsync(SECURE_ACCESS_TOKEN_KEY),
+        SecureStore.deleteItemAsync(SECURE_REFRESH_TOKEN_KEY),
+      ]);
+    }
+    await AsyncStorage.removeItem(STORAGE_KEYS.legacyTokens);
   }
 }
 
@@ -77,7 +131,7 @@ export function createMobileTbClient(
 ): ThingsBoardClient {
   return new ThingsBoardClient({
     baseUrl: normalizeTbHost(baseUrl),
-    storage: new AsyncTokenStorage(),
+    storage: new SecureTokenStorage(),
     defaultTimeoutMs: 12000,
     onAuthExpired,
   });

@@ -257,7 +257,7 @@ export function Layout({ children }: { children: ReactNode }) {
           className={`sticky top-16 z-20 border-b ${
             isCriticalBanner
               ? "border-light-error bg-light-error text-light-on-error"
-              : "border-warning bg-warning text-white"
+              : "border-light-primary bg-light-primary text-light-on-primary"
           }`}
         >
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">

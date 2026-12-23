@@ -127,11 +127,16 @@ runCheck("1. Wokwi & Firmware Static Validation", () => {
   assert(sketchRaw.includes("#include <time.h>"), "sketch.ino missing NTP #include <time.h>");
   assert(sketchRaw.includes("esp_task_wdt_reset()"), "sketch.ino loop() must call esp_task_wdt_reset()");
   assert(sketchRaw.includes("OFFLINE_BUF_CAP"), "sketch.ino missing offline ring buffer OFFLINE_BUF_CAP");
+  assert(sketchRaw.includes("#define USE_MQTT_TLS"), "sketch.ino missing #define USE_MQTT_TLS switch");
+  assert(sketchRaw.includes("#include <WiFiClientSecure.h>"), "sketch.ino missing #include <WiFiClientSecure.h>");
+  assert(sketchRaw.includes("TB_ROOT_CA"), "sketch.ino missing pinned TB_ROOT_CA certificate");
+  assert(sketchRaw.includes("setCACert"), "sketch.ino missing wifiClient.setCACert() call");
   for (const key of [
     "wifiRssi",
     "uptimeSec",
     "freeHeapKb",
     "mqttReconnects",
+    "mqttTls",
     "powerWatts",
     "energySavedWh",
     "dailyVehicles",
@@ -190,9 +195,10 @@ runCheck("2. ThingsBoard Export JSON Validation", () => {
   assert(Array.isArray(rc.metadata?.nodes) && rc.metadata.nodes.length >= 7, "Rule Chain expected >= 7 nodes");
   assert(Array.isArray(rc.metadata?.connections) && rc.metadata.connections.length >= 6, "Rule Chain expected >= 6 connections");
   const rcRaw = JSON.stringify(rc);
-  for (const token of ["TbChangeOriginatorNode", "TbSendRPCRequestNode", "EvacuateGate", "EvacuateLight"]) {
+  for (const token of ["TbChangeOriginatorNode", "TbTransformMsgNode", "TbSendRPCRequestNode", "EvacuateGate", "EvacuateLight"]) {
     assert(rcRaw.includes(token), `Rule Chain missing expected token: ${token}`);
   }
+  assert(!rcRaw.includes("TbMsgTransformNode"), "Rule Chain uses invalid node type TbMsgTransformNode (use TbTransformMsgNode)");
 
   const assetsPath = "docs/thingsboard-exports/assets/smartcity-assets-hierarchy.json";
   const assets = readJson(assetsPath);
@@ -279,6 +285,18 @@ runCheck("6. Mobile Control (@smartcity/mobile-control)", () => {
     fs.existsSync(path.join(repoRoot, "apps/mobile-control/dist/metadata.json")),
     "Missing apps/mobile-control/dist/metadata.json"
   );
+
+  const mobilePkg = readJson("apps/mobile-control/package.json");
+  assert(
+    typeof mobilePkg.dependencies?.["expo-secure-store"] === "string",
+    "apps/mobile-control/package.json missing expo-secure-store dependency"
+  );
+  const storageSrc = fs.readFileSync(
+    path.join(repoRoot, "apps/mobile-control/src/lib/storage.ts"),
+    "utf8"
+  );
+  assert(storageSrc.includes("expo-secure-store"), "mobile storage.ts must import expo-secure-store");
+  assert(storageSrc.includes("SecureStore.setItemAsync"), "mobile storage.ts must persist tokens with SecureStore.setItemAsync");
 });
 
 // Summary

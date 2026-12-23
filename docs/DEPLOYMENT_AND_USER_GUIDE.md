@@ -54,6 +54,7 @@ Sử dụng các file sẵn có trong `docs/thingsboard-exports/`:
      - **Phát hiện lỗi cảm biến phần cứng (`SENSOR_FAULT`)** cho DHT22 (`NaN` × 3) và HC-SR04 (timeout × 5), hiển thị `ERR:<faultDetail>` trên LCD trang 2.
      - **Chỉ số Smart City tại biên**: công suất `powerWatts` / điện năng tiết kiệm `energySavedWh` (đèn 60W ban đêm), `dailyVehicles` & `avgDwellSec` (chống rung 1s).
      - **RPC bảo trì & OTA metadata**: `getDiagnostics`, `rebootDevice` (bắt buộc `{ confirm: true }`), client attributes `fw_title` / `fw_version` / `fw_state`.
+     - **Tùy chọn MQTTS / TLS (`USE_MQTT_TLS`)**: đặt `#define USE_MQTT_TLS 1` ở đầu `sketch.ino` để chuyển sang `WiFiClientSecure` cổng `8883` xác thực chứng chỉ gốc **Sectigo Public Server Authentication Root E46** (`TB_ROOT_CA`); mặc định `0` để mô phỏng Wokwi chạy nhanh.
    - *Lưu ý đồng bộ Wokwi:* Khi nâng cấp lên `v1.2.0`, sao chép nội dung mới của `firmware/smartcity_hub/sketch.ino` vào project Wokwi (giữ nguyên `TB_GATEWAY_TOKEN` của bạn) và nối telemetry `Smart-Environment-01` trong Root Rule Chain sang `SmartCity Emergency Orchestration`.
 3. Nhấn **Start Simulation** và kiểm tra Serial Monitor:
    - Wi-Fi kết nối `Wokwi-GUEST` thành công.
@@ -133,7 +134,7 @@ npm run dev:mobile
 Mở app **Expo Go** trên điện thoại và quét mã QR trong terminal.
 
 ### Các màn hình chính
-- **Đăng nhập:** Host (mặc định `https://thingsboard.cloud`), Email, Mật khẩu (lưu cục bộ qua `AsyncStorage`).
+- **Đăng nhập:** Host (mặc định `https://thingsboard.cloud`), Email, Mật khẩu. Token JWT (`access` & `refresh`) được mã hóa trong Android Keystore / iOS Keychain thông qua `expo-secure-store` (tự động di chuyển và xóa bản cũ trên `AsyncStorage` nếu có; host/email vẫn lưu cục bộ qua `AsyncStorage`).
 - **Giám sát:** 3 thẻ live (Đèn đường, Bãi đỗ xe `TRỐNG`/`CÓ XE`, Môi trường 2×2), trạng thái kết nối `WS trực tiếp` / `REST 2s`.
 - **Điều khiển:** Chuyển `AUTO`/`MANUAL`, Bật/Tắt & thanh trượt độ sáng `0–100%`, Mở/Đóng/Khẩn cấp rào chắn, Tắt/Bật/Thử còi, đổi trang LCD1602 (`0 / 1 / 2 / Tiếp`), Khôi phục toàn bộ Tự động.
 - **Cảnh báo:** Lọc (`Đang hoạt động`, `Chưa xác nhận`, `Tất cả`), **Xác nhận (Ack)** và **Xóa (Clear)** nhanh.

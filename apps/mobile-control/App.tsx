@@ -60,6 +60,11 @@ import {
   triggerImpactHaptic,
   triggerSelectionHaptic,
 } from "./src/lib/haptics";
+import {
+  initLocalNotifications,
+  sendAlarmSystemNotification,
+  subscribeNotificationTap,
+} from "./src/lib/notifications";
 
 type TabKey = "all" | "control" | "alerts";
 
@@ -71,7 +76,7 @@ interface NavDestination {
 }
 
 const NAV_DESTINATIONS: NavDestination[] = [
-  { id: "all", label: "Tất cả", icon: "grid-outline", iconActive: "grid" },
+  { id: "all", label: "Tổng quan", icon: "grid-outline", iconActive: "grid" },
   { id: "control", label: "Điều khiển", icon: "options-outline", iconActive: "options" },
   {
     id: "alerts",
@@ -112,7 +117,7 @@ function MobileAppInner() {
   const [dismissedAlarmId, setDismissedAlarmId] = useState<string | null>(null);
   const [ackingTop, setAckingTop] = useState(false);
 
-  const seenCriticalRef = useRef<Set<string>>(new Set());
+  const seenAlarmIdsRef = useRef<Set<string>>(new Set());
   const alarmsInitRef = useRef(false);
 
   const topAlarm = useMemo(() => pickTopAlarm(activeAlarms), [activeAlarms]);
@@ -248,9 +253,18 @@ function MobileAppInner() {
 
   useEffect(() => {
     if (client && user) {
+      void initLocalNotifications();
       void refreshAll();
+    } else {
+      seenAlarmIdsRef.current.clear();
+      alarmsInitRef.current = false;
     }
   }, [client, user, refreshAll]);
+
+  // Open Cảnh báo tab when user taps a system notification banner
+  useEffect(() => {
+    return subscribeNotificationTap(() => setTab("alerts"));
+  }, []);
 
   const coreDeviceIds = useMemo(
     () =>
@@ -319,25 +333,30 @@ function MobileAppInner() {
       : null;
   }, [rawTelemetry, registry.environment?.id.id]);
 
-  // Patrol critical alarm vibration + haptic notification
+  // Native system notifications + patrol vibration on newly arrived alarms
   useEffect(() => {
-    const criticals = activeAlarms.filter((a) => a.severity === "CRITICAL");
     if (!alarmsInitRef.current) {
-      if (criticals.length > 0 || registry.environment) {
-        for (const a of criticals) seenCriticalRef.current.add(a.id.id);
+      if (activeAlarms.length > 0 || registry.environment) {
+        for (const a of activeAlarms) seenAlarmIdsRef.current.add(a.id.id);
         alarmsInitRef.current = true;
       }
       return;
     }
-    const newlyCritical = criticals.filter((a) => !seenCriticalRef.current.has(a.id.id));
-    if (newlyCritical.length > 0) {
-      for (const a of newlyCritical) seenCriticalRef.current.add(a.id.id);
+    const newlyArrived = activeAlarms.filter((a) => !seenAlarmIdsRef.current.has(a.id.id));
+    if (newlyArrived.length > 0) {
+      for (const a of newlyArrived) seenAlarmIdsRef.current.add(a.id.id);
       if (patrolVibration) {
-        triggerCriticalAlertHaptic();
-        try {
-          Vibration.vibrate(reduceMotion ? 120 : [0, 250, 150, 250]);
-        } catch {
-          // Ignore devices without vibration motor
+        for (const alarm of newlyArrived) {
+          void sendAlarmSystemNotification(alarm);
+        }
+        const hasCritical = newlyArrived.some((a) => a.severity === "CRITICAL");
+        if (hasCritical) {
+          triggerCriticalAlertHaptic();
+          try {
+            Vibration.vibrate(reduceMotion ? 120 : [0, 250, 150, 250]);
+          } catch {
+            // Ignore devices without vibration motor
+          }
         }
       }
     }
@@ -437,7 +456,7 @@ function MobileAppInner() {
         <View style={styles.headerTopRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.headerTitle} numberOfLines={1}>
-              SmartCity HVKTMM
+              SmartCity
             </Text>
           </View>
 
@@ -446,12 +465,16 @@ function MobileAppInner() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
-                patrolVibration ? "Tắt rung cảnh báo tuần tra" : "Bật rung cảnh báo tuần tra"
+                patrolVibration ? "Tắt thông báo & rung cảnh báo" : "Bật thông báo & rung cảnh báo"
               }
               accessibilityState={{ selected: patrolVibration }}
               onPress={() => {
                 triggerSelectionHaptic();
-                setPatrolVibration((v) => !v);
+                setPatrolVibration((prev) => {
+                  const next = !prev;
+                  if (next) void initLocalNotifications();
+                  return next;
+                });
               }}
               android_ripple={{ color: t.colors.ripple }}
               style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
@@ -644,12 +667,13 @@ function MobileAppInner() {
               environment={environment}
               activeAlarms={activeAlarms}
               transport={transport}
-              showAlertBanner={tab === "all"}
+              viewMode={tab === "all" ? "overview" : "control"}
               refreshing={refreshing}
               reduceMotion={reduceMotion}
               onRefresh={() => void refreshAll()}
               onAlarmsChanged={refreshAlarms}
               onOpenAlertsTab={() => setTab("alerts")}
+              onOpenControlTab={() => setTab("control")}
               userEmail={user.email}
             />
           )}
@@ -776,10 +800,6 @@ function createStyles(t: AppTheme) {
       alignItems: "center",
       justifyContent: "space-between",
       gap: 8,
-    },
-    headerRole: {
-      fontSize: 12,
-      color: t.colors.textSecondary,
     },
     headerTitle: {
       fontSize: 20,
@@ -908,10 +928,10 @@ function createStyles(t: AppTheme) {
       paddingVertical: 8,
     },
     topAlertCritical: {
-      backgroundColor: t.colors.danger,
+      backgroundColor: t.isDark ? t.colors.dangerBorder : t.colors.danger,
     },
     topAlertWarning: {
-      backgroundColor: t.colors.amber,
+      backgroundColor: t.colors.primary,
     },
     topAlertLeft: {
       flex: 1,

@@ -1103,7 +1103,7 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
           className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-2.5 ${
             isCriticalBanner
               ? "border-light-error bg-light-error text-light-on-error"
-              : "border-warning bg-warning text-white"
+              : "border-light-primary bg-light-primary text-light-on-primary"
           }`}
         >
           <div className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
@@ -1787,6 +1787,13 @@ export function ConsoleApp({ client, user, onLogout }: ConsoleAppProps) {
               <StatusBadge
                 label={formatSensorFaultLabel(diagData.faultDetail)}
                 variant={diagData.sensorFault ? "warning" : "success"}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3 py-2">
+              <span className="text-light-on-surface-variant">Kết nối MQTT</span>
+              <StatusBadge
+                label={diagData.mqttTls ? `TLS ${diagData.mqttPort ?? 8883}` : `TCP ${diagData.mqttPort ?? 1883}`}
+                variant={diagData.mqttTls ? "success" : "neutral"}
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">

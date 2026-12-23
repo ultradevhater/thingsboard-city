@@ -409,6 +409,8 @@ export interface DiagnosticsResponse {
   mqttReconnects?: number;
   nvsPersisted?: boolean;
   watchdogSec?: number;
+  mqttTls?: boolean;
+  mqttPort?: number;
   ntpSynced?: boolean;
   bufferedCount?: number;
   sensorFault?: boolean;

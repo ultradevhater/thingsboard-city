@@ -17,6 +17,12 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+// Set to 1 to enable TLS 1.2/1.3 (MQTTS port 8883) with verified Root CA pinning.
+// Kept at 0 by default for fast Wokwi simulation.
+#define USE_MQTT_TLS 0
+#if USE_MQTT_TLS
+#include <WiFiClientSecure.h>
+#endif
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <DHT.h>
@@ -36,7 +42,30 @@
 const char* WIFI_SSID         = "Wokwi-GUEST";
 const char* WIFI_PASSWORD     = "";
 const char* TB_MQTT_HOST      = "mqtt.thingsboard.cloud";
+#if USE_MQTT_TLS
+const uint16_t TB_MQTT_PORT   = 8883;
+constexpr bool TB_MQTT_TLS    = true;
+// Verified Root CA for mqtt.thingsboard.cloud:8883
+// Sectigo Public Server Authentication Root E46 (ECC P-384, valid until 2046-03-21)
+static const char TB_ROOT_CA[] PROGMEM = R"EOF(
+-----BEGIN CERTIFICATE-----
+MIICOjCCAcGgAwIBAgIQQvLM2htpN0RfFf51KBC49DAKBggqhkjOPQQDAzBfMQswCQYDVQQG
+EwJHQjEYMBYGA1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1TZWN0aWdvIFB1Ymxp
+YyBTZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwHhcNMjEwMzIyMDAwMDAwWhcNNDYw
+MzIxMjM1OTU5WjBfMQswCQYDVQQGEwJHQjEYMBYGA1UEChMPU2VjdGlnbyBMaW1pdGVkMTYw
+NAYDVQQDEy1TZWN0aWdvIFB1YmxpYyBTZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYw
+djAQBgcqhkjOPQIBBgUrgQQAIgNiAAR2+pmpbiDt+dd34wc7qNs9Xzjoq1WmVk/WSOrsfy2q
+w7LFeeyZYX8QeccCWvkEN/U0NSt3zn8gj1KjAIns1aeibVvjS5KToID1AZTc8GgHHs3u/iVS
+tSBDHBv+6xnOQ6OjQjBAMB0GA1UdDgQWBBTRItpMWfFLXyY4qp3W7usNw/upYTAOBgNVHQ8B
+Af8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAwNnADBkAjAn7qRaqCG76UeX
+lImldCBteU/IvZNeWBj7LRoAasm4PdCkT0RHlAFWovgzJQxC36oCMB3q4S6ILuH5px0CMk7y
+n2xVdOOurvulGu7t0vzCAxHrRVxgED1cf5kDW21USAGKcw==
+-----END CERTIFICATE-----
+)EOF";
+#else
 const uint16_t TB_MQTT_PORT   = 1883;
+constexpr bool TB_MQTT_TLS    = false;
+#endif
 const char* TB_GATEWAY_TOKEN  = "YOUR_THINGSBOARD_GATEWAY_TOKEN";
 const char* TB_TOKEN_DEFAULT  = "YOUR_THINGSBOARD_GATEWAY_TOKEN";
 const char* FW_TITLE          = "SmartCity-Hub-ESP32";
@@ -262,7 +291,11 @@ struct OfflineTelemetryFrame {
 // ============================================================================
 // 5. GLOBAL INSTANCES & STATE
 // ============================================================================
+#if USE_MQTT_TLS
+WiFiClientSecure  wifiClient;
+#else
 WiFiClient        wifiClient;
+#endif
 PubSubClient      mqtt(wifiClient);
 DHT               dht(PIN_DHT, DHT22);
 Servo             gateServo;
@@ -1058,6 +1091,8 @@ void publishInitialClientAttributes() {
   e["state"]           = envStateName(envSys.state);
   e["nvsPersisted"]    = true;
   e["watchdogSec"]     = WDT_TIMEOUT_SEC;
+  e["mqttTls"]         = TB_MQTT_TLS;
+  e["mqttPort"]        = TB_MQTT_PORT;
 
   char payload[768];
   serializeJson(doc, payload, sizeof(payload));
@@ -1208,6 +1243,8 @@ void handleRpcCommand(JsonDocument& doc) {
     out["mqttReconnects"]  = mqttReconnects;
     out["nvsPersisted"]    = true;
     out["watchdogSec"]     = WDT_TIMEOUT_SEC;
+    out["mqttTls"]         = TB_MQTT_TLS;
+    out["mqttPort"]        = TB_MQTT_PORT;
     out["ntpSynced"]       = (getEpochMs() > 0);
     out["bufferedCount"]   = (uint32_t)offlineCount;
     out["sensorFault"]     = envSys.sensorFault;
@@ -1484,7 +1521,9 @@ void maintainNetwork(unsigned long now) {
       char clientId[48];
       snprintf(clientId, sizeof(clientId), "SmartCity-ESP32-%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
 
-      Serial.printf("[MQTT] Connecting to %s:%u as %s...\n", TB_MQTT_HOST, TB_MQTT_PORT, clientId);
+      esp_task_wdt_reset();
+      Serial.printf("[MQTT] Connecting to %s:%u (%s) as %s...\n",
+                    TB_MQTT_HOST, TB_MQTT_PORT, TB_MQTT_TLS ? "TLS" : "TCP", clientId);
       if (mqtt.connect(clientId, TB_GATEWAY_TOKEN, nullptr)) {
         if (mqttHasConnectedOnce) {
           mqttReconnects++;
@@ -1567,6 +1606,10 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
+#if USE_MQTT_TLS
+  wifiClient.setCACert(TB_ROOT_CA);
+  wifiClient.setHandshakeTimeout(8);
+#endif
   mqtt.setServer(TB_MQTT_HOST, TB_MQTT_PORT);
   mqtt.setBufferSize(3072);
   mqtt.setKeepAlive(60);

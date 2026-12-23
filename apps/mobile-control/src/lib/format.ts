@@ -53,33 +53,11 @@ export function getSeverityColors(
   };
 }
 
-export const FSM_LABELS_VI: Record<string, string> = {
-  DAY_OFF: "Ban ngày (Tắt)",
-  NIGHT_IDLE: "Ban đêm (Chờ 30%)",
-  NIGHT_ACTIVE: "Phát hiện chuyển động (100%)",
-  MANUAL_OVERRIDE: "Điều khiển thủ công",
-  VACANT_CLOSED: "Trống – Đóng rào",
-  GATE_OPENING: "Đang mở rào chắn",
-  GATE_CLOSING: "Đang đóng rào chắn",
-  OCCUPIED_CLOSED: "Có xe – Đóng rào",
-  EMERGENCY_OPEN: "Mở khẩn cấp",
-  NORMAL: "Bình thường",
-  ALERT_SOUNDING: "Đang hú còi báo động",
-  ALERT_MUTED: "Cảnh báo (Đã tắt còi)",
-  UNKNOWN: "Chưa rõ trạng thái",
-};
-
 export const TRANSPORT_LABEL_VI: Record<LiveTransportMode, string> = {
   websocket: "WS trực tiếp",
   polling: "REST 2s",
   disconnected: "Mất kết nối",
 };
-
-export const ONLINE_THRESHOLD_MS = 20_000;
-
-export function isDeviceOnline(ts?: number, now = Date.now()): boolean {
-  return Boolean(ts && ts > 0 && now - ts < ONLINE_THRESHOLD_MS);
-}
 
 export function formatTime(ts?: number): string {
   if (!ts || ts <= 0) return "--:--:--";
@@ -101,11 +79,6 @@ export function formatRelativeAge(ts?: number, now = Date.now()): string {
   return `${diffHr} giờ trước`;
 }
 
-export function formatFsmLabel(state?: string): string {
-  if (!state) return FSM_LABELS_VI.UNKNOWN;
-  return FSM_LABELS_VI[state] ?? state;
-}
-
 export function mergeTelemetry(
   prev: TbTelemetryMap,
   next: TbTelemetryMap
@@ -117,11 +90,4 @@ export function mergeTelemetry(
     }
   }
   return merged;
-}
-
-export function deviceDisplayName(name?: string): string {
-  if (name === "Smart-Streetlight-01") return "Đèn đường A1";
-  if (name === "Smart-Parking-01") return "Bãi đỗ xe Cổng 1";
-  if (name === "Smart-Environment-01") return "Trạm môi trường";
-  return name ?? "Thiết bị không xác định";
 }

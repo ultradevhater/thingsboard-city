@@ -5,6 +5,10 @@
     "version": "1.0.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications"
+    ],
     "icon": "./assets/icon.png",
     "splash": {
       "image": "./assets/splash-icon.png",
@@ -17,9 +21,18 @@
     },
     "android": {
       "package": "vn.hvktmm.smartcity.mobile",
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#181C20"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1b2cf3c4-71c0-451e-9963-c0cb132d3233"
       }
     }
   }

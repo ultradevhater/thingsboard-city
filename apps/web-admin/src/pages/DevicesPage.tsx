@@ -708,6 +708,14 @@ export function DevicesPage() {
               />
             </div>
 
+            <div className="flex items-center justify-between rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-xs">
+              <span className="text-light-on-surface-variant">Kết nối MQTT</span>
+              <StatusBadge
+                label={diagData.mqttTls ? `TLS ${diagData.mqttPort ?? 8883}` : `TCP ${diagData.mqttPort ?? 1883}`}
+                variant={diagData.mqttTls ? "success" : "neutral"}
+              />
+            </div>
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"

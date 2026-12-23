@@ -994,6 +994,8 @@ function createDemoRuntime(options: DemoClientOptions = {}): InternalDemoRuntime
           mqttReconnects: Number(env?.telemetry.mqttReconnects ?? 0),
           nvsPersisted: true,
           watchdogSec: 10,
+          mqttTls: false,
+          mqttPort: 1883,
           ntpSynced: true,
           bufferedCount: Number(env?.telemetry.bufferedCount ?? 0),
           sensorFault: Boolean(env?.telemetry.sensorFault ?? false),

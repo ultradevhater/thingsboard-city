@@ -57,7 +57,7 @@
           "layoutX": 860,
           "layoutY": 120
         },
-        "type": "org.thingsboard.rule.engine.transform.TbMsgTransformNode",
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
         "name": "Build setGate EMERGENCY_OPEN RPC",
         "debugMode": false,
         "configuration": {
@@ -108,7 +108,7 @@
           "layoutX": 860,
           "layoutY": 320
         },
-        "type": "org.thingsboard.rule.engine.transform.TbMsgTransformNode",
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
         "name": "Build setLight 100% Evacuation RPC",
         "debugMode": false,
         "configuration": {
