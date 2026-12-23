@@ -74,27 +74,53 @@ export function computeCityMetrics(input: ComputeCityMetricsInput): CityMetricsS
   const hasFloodAlarm = activeAlarms.some((a) => a.type === "FLOOD_CRITICAL");
   const hasTempAlarm = activeAlarms.some((a) => a.type === "HIGH_TEMP");
 
+  let telemetryCritical = false;
+  let telemetryWarning = false;
+
   if (environment) {
-    if (!hasAqiAlarm && environment.aqi >= 450 && environment.aqi <= 600) {
-      safetyScore -= 8;
-      deductions.push("Chỉ số AQI tiệm cận ngưỡng nguy hiểm (-8)");
+    if (!hasAqiAlarm) {
+      if (environment.aqi > 600) {
+        safetyScore -= 35;
+        telemetryCritical = true;
+        deductions.push("Chỉ số AQI vượt ngưỡng nguy hiểm (-35)");
+      } else if (environment.aqi >= 450) {
+        safetyScore -= 8;
+        deductions.push("Chỉ số AQI tiệm cận ngưỡng nguy hiểm (-8)");
+      }
     }
-    if (!hasFloodAlarm && environment.waterLevelPct >= 55 && environment.waterLevelPct <= 75) {
-      safetyScore -= 8;
-      deductions.push("Mực nước tiệm cận ngưỡng ngập (-8)");
+    if (!hasFloodAlarm) {
+      if (environment.waterLevelPct > 75) {
+        safetyScore -= 35;
+        telemetryCritical = true;
+        deductions.push("Mực nước vượt ngưỡng ngập (-35)");
+      } else if (environment.waterLevelPct >= 55) {
+        safetyScore -= 8;
+        deductions.push("Mực nước tiệm cận ngưỡng ngập (-8)");
+      }
     }
-    if (!hasTempAlarm && environment.temperature >= 35.5 && environment.temperature <= 38) {
-      safetyScore -= 5;
-      deductions.push("Nhiệt độ tiệm cận ngưỡng cảnh báo (-5)");
+    if (!hasTempAlarm) {
+      if (environment.temperature > 38) {
+        safetyScore -= 20;
+        telemetryWarning = true;
+        deductions.push("Nhiệt độ vượt ngưỡng cảnh báo (-20)");
+      } else if (environment.temperature >= 35.5) {
+        safetyScore -= 5;
+        deductions.push("Nhiệt độ tiệm cận ngưỡng cảnh báo (-5)");
+      }
+    }
+    if (environment.alarmActive && activeAlarms.length === 0 && !telemetryCritical && !telemetryWarning) {
+      safetyScore -= 20;
+      telemetryWarning = true;
+      deductions.push("Cảnh báo môi trường đang kích hoạt tại thiết bị (-20)");
     }
   }
 
   safetyScore = Math.max(0, Math.min(100, Math.round(safetyScore)));
 
   let safetyLevel: ZoneHealthStatus = "healthy";
-  if (safetyScore < 50 || activeCriticalCount > 0) {
+  if (safetyScore < 50 || activeCriticalCount > 0 || telemetryCritical) {
     safetyLevel = "critical";
-  } else if (safetyScore < 80 || activeAlarms.length > 0 || sensorFaultActive) {
+  } else if (safetyScore < 80 || activeAlarms.length > 0 || sensorFaultActive || telemetryWarning) {
     safetyLevel = "warning";
   }
 
@@ -120,7 +146,9 @@ export function computeCityMetrics(input: ComputeCityMetricsInput): CityMetricsS
   const lightStatus = zoneAlarmStatus(lightAlarms);
   const parkStatus = zoneAlarmStatus(parkAlarms);
   let envStatus = zoneAlarmStatus(envAlarms);
-  if (sensorFaultActive) {
+  if (telemetryCritical) {
+    envStatus = worstStatus(envStatus, "critical");
+  } else if (sensorFaultActive || telemetryWarning) {
     envStatus = worstStatus(envStatus, "warning");
   }
 
